@@ -20,7 +20,7 @@ import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { compilePatterns, checkUrl } from "@/lib/url-policy";
 import { MESSAGE_ROOT_SELECTOR, MARKDOWN_SELECTOR, OWN_ATTRIBUTE, scanMessage, type Classify, type MessageLink } from "@/lib/dom-links";
 import { PreviewStore } from "@/lib/preview-store";
-import { prRef, threadIdOf, type PrAction } from "@/lib/actions";
+import { isActionMessage, prRef, threadIdOf, type PrAction } from "@/lib/actions";
 import { PrActions } from "@/components/pr-actions";
 import { usePortalScopeProps } from "@/lib/portal-scope";
 
@@ -255,6 +255,10 @@ function MessageCards({ config, touch }: { config: UnfurlConfig; touch: boolean 
     const scan = (root: Element) => {
       if (!root.isConnected) {
         perRoot.delete(root);
+        return;
+      }
+      if (isActionMessage(root.textContent)) {
+        perRoot.set(root, placeSlots(root, [], [], false));
         return;
       }
       const result = scanMessage(root, classify, {

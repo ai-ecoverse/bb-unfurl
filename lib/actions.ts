@@ -36,6 +36,13 @@ export function actionMessage(action: PrAction, pr: PrRef): string {
   return `Clicked **${PR_ACTION_LABELS[action].label}** on the link preview for ${pr.owner}/${pr.repo}#${pr.number}: ${pr.url}`;
 }
 
+const ACTION_TEXT = /^\s*Clicked \*{0,2}(?:Merge|Close)\*{0,2} on the link preview for /;
+
+/** A message this plugin sent for a click (Markdown or rendered text): it gets no card, the user just saw one. */
+export function isActionMessage(text: string | null | undefined): boolean {
+  return typeof text === "string" && ACTION_TEXT.test(text);
+}
+
 /** The bb thread a rendered message belongs to, from its timeline row; null outside a thread timeline. */
 export function threadIdOf(element: Element | null): string | null {
   const row = element?.closest("[data-timeline-row-id]")?.getAttribute("data-timeline-row-id");

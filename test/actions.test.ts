@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { actionMessage, prRef, threadIdOf } from "../lib/actions";
+import { actionMessage, isActionMessage, prRef, threadIdOf } from "../lib/actions";
 
 describe("prRef", () => {
   it("reads pull requests and their sub-pages", () => {
@@ -41,5 +41,15 @@ describe("threadIdOf", () => {
       '<div data-timeline-row-id="thr_abc123def4:assistant:kind:assistant|turn:t1"><div data-markdown-preview><a href="#">x</a></div></div><a id="outside" href="#">y</a>';
     expect(threadIdOf(document.querySelector("[data-markdown-preview] a"))).toBe("thr_abc123def4");
     expect(threadIdOf(document.getElementById("outside"))).toBeNull();
+  });
+});
+
+describe("isActionMessage", () => {
+  it("recognises click messages as written and as rendered", () => {
+    const text = actionMessage("merge", prRef("https://github.com/example-org/widget/pull/1")!);
+    expect(isActionMessage(text)).toBe(true);
+    expect(isActionMessage(text.replace(/\*\*/g, ""))).toBe(true);
+    expect(isActionMessage("I clicked merge on the PR yesterday")).toBe(false);
+    expect(isActionMessage("Received: Clicked Merge on the link preview for x")).toBe(false);
   });
 });
