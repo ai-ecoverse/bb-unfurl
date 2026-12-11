@@ -80,7 +80,18 @@ function Footer({ preview }: { preview: Preview }) {
 }
 
 /** The full card: inline under a standalone link, and in the hovercard. */
-export function PreviewCard({ preview, href, className }: { preview: Preview; href: string; className?: string }) {
+export function PreviewCard({
+  preview,
+  href,
+  className,
+  actions,
+}: {
+  preview: Preview;
+  href: string;
+  className?: string;
+  /** Buttons under the card's text (pull request quick actions). */
+  actions?: ReactNode;
+}) {
   const image = preview.image;
   const large = image !== null && preview.largeImage;
   const ratio = image !== null && image.width !== null && image.height !== null ? image.width / image.height : null;
@@ -117,6 +128,7 @@ export function PreviewCard({ preview, href, className }: { preview: Preview; hr
           </UrlLink>
         ) : null}
         <Footer preview={preview} />
+        {actions ? <div className="mt-1">{actions}</div> : null}
       </div>
       {image !== null && !large ? (
         <UrlLink href={href} tabIndex={-1} aria-hidden="true" className="shrink-0 self-start">
@@ -131,13 +143,16 @@ export function PreviewCard({ preview, href, className }: { preview: Preview; hr
   );
 }
 
-/** One row in the touch-screen list under a message. The whole row is the link. */
-export function CompactCard({ preview, href }: { preview: Preview; href: string }) {
+/** One row in the touch-screen list under a message. The row is the link; actions sit below it. */
+export function CompactCard({ preview, href, actions }: { preview: Preview; href: string; actions?: ReactNode }) {
   const image = preview.image;
-  return (
+  const row = (
     <UrlLink
       href={href}
-      className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border bg-card px-2.5 py-2 text-left no-underline transition-colors active:bg-muted"
+      className={cn(
+        "flex min-w-0 items-center gap-2.5 px-2.5 py-2 text-left no-underline transition-colors active:bg-muted",
+        actions ? "rounded-t-lg" : "rounded-lg border border-border bg-card",
+      )}
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="line-clamp-2 text-[13px] font-medium leading-snug text-foreground [overflow-wrap:anywhere]">
@@ -149,6 +164,13 @@ export function CompactCard({ preview, href }: { preview: Preview; href: string 
         <SafeImage src={image.src} alt="" className="size-11 shrink-0 rounded-md border border-border/60 bg-muted object-cover" />
       ) : null}
     </UrlLink>
+  );
+  if (!actions) return row;
+  return (
+    <div className="rounded-lg border border-border bg-card">
+      {row}
+      <div className="border-t border-border/60 px-2.5 py-1.5">{actions}</div>
+    </div>
   );
 }
 

@@ -7,10 +7,11 @@
 // serves preview images from its own HTTP route so they load through bb
 // connect and on phones.
 import { randomBytes } from "node:crypto";
-import { PluginCliError, cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
+import { PluginCliError, cliCommand, defineCli, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { rpcContract, type Preview, type UnfurlConfig } from "./contract.js";
 import { MIGRATIONS, UnfurlCache } from "./lib/cache.js";
+import { actionMessage, prRef } from "./lib/actions.js";
 import { activeClaims } from "./lib/claims.js";
 import { ImageProxy } from "./lib/image-proxy.js";
 import { Unfurler, type NetSeams, type StoredPreview } from "./lib/unfurler.js";
@@ -80,6 +81,13 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
       experimental_multiline: true,
       experimental_schema: z.string().max(20_000),
       default: "",
+    },
+    prActions: {
+      type: "boolean",
+      label: "Merge and Close buttons on pull request cards",
+      description:
+        "A click tells the thread's agent which button you clicked; the agent does the merging or closing. Buttons ask for a second click to confirm.",
+      default: true,
     },
     respectOtherPlugins: {
       type: "boolean",
@@ -159,6 +167,7 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
     return {
       standalone: current.standalone,
       singleLinkCard: current.singleLinkCard,
+      prActions: current.prActions,
       hover: current.hover,
       touchCards: current.touchCards,
       maxStandalone: current.maxStandalone,
@@ -175,6 +184,19 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
       return outcome.ok ? { ok: true as const, preview: present(outcome.preview) } : outcome;
     },
     config,
+    async prAction({ threadId, url, action }) {
+      if (!current.prActions) throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Pull request actions are turned off." });
+      const pr = prRef(url);
+      if (pr === null) throw new experimental_PluginRpcRefusal({ code: "invalid", message: "Not a GitHub pull request URL." });
+      // Queue behind a running turn rather than steering it: the agent finishes what it is doing first.
+      const sent = await bb.sdk.threads.send({
+        threadId,
+        mode: "queue-if-active",
+        input: [{ type: "text", text: actionMessage(action, pr), mentions: [] }],
+        pluginSubmission: { pluginId: bb.pluginId, data: { kind: "pr-action", action, url: pr.url } },
+      });
+      return { delivery: sent.delivery };
+    },
   });
 
   bb.http.route("GET", "/img", (c) => images.respond(c.req.url));

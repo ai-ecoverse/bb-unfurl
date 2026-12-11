@@ -27,6 +27,9 @@ async function host(settings: Record<string, string | number | boolean> = {}, ru
       plugins: {
         list: async () => ({ plugins: running.map((id) => ({ id, enabled: true, status: "running" })) }) as never,
       },
+      threads: {
+        send: async () => ({ ok: true, delivery: "sent", messageSequence: 7 }) as never,
+      },
     },
   });
   await createPlugin({ net: server.net })(bb);
@@ -61,7 +64,7 @@ describe("server", () => {
   it("reports settings and the links another running plugin claims", async () => {
     const without = await host();
     const plain = (await without.behavior.callRpc("config", null)) as UnfurlConfig;
-    expect(plain).toMatchObject({ standalone: true, singleLinkCard: true, hover: true, touchCards: true, maxStandalone: 3, maxCompact: 4, claimed: [], claimedBy: [] });
+    expect(plain).toMatchObject({ standalone: true, singleLinkCard: true, prActions: true, hover: true, touchCards: true, maxStandalone: 3, maxCompact: 4, claimed: [], claimedBy: [] });
     await dispose?.();
     const withHovercards = await host({ maxCompact: 2 }, ["link-hovercards"]);
     const config = (await withHovercards.behavior.callRpc("config", null)) as UnfurlConfig;
@@ -71,6 +74,47 @@ describe("server", () => {
     await dispose?.();
     const off = await host({ respectOtherPlugins: false }, ["link-hovercards"]);
     expect(((await off.behavior.callRpc("config", null)) as UnfurlConfig).claimed).toEqual([]);
+  });
+
+  it("tells the thread's agent which pull request button was clicked", async () => {
+    const harness = await host();
+    const result = await harness.behavior.callRpc("prAction", {
+      threadId: "thr_abc123def4",
+      url: "https://github.com/example-org/widget/pull/1234/files",
+      action: "merge",
+    });
+    expect(result).toEqual({ delivery: "sent" });
+    const calls = harness.inspection.sdk.callsTo("threads.send");
+    expect(calls).toHaveLength(1);
+    const args = calls[0]![0] as { threadId: string; mode: string; input: { text: string }[]; pluginSubmission: unknown };
+    expect(args.threadId).toBe("thr_abc123def4");
+    expect(args.mode).toBe("queue-if-active");
+    expect(args.input[0]!.text).toBe(
+      "Clicked **Merge** on the link preview for example-org/widget#1234: https://github.com/example-org/widget/pull/1234",
+    );
+    expect(args.pluginSubmission).toEqual({
+      pluginId: "unfurl",
+      data: { kind: "pr-action", action: "merge", url: "https://github.com/example-org/widget/pull/1234" },
+    });
+  });
+
+  it("refuses actions for anything but a pull request, bad thread ids, or when turned off", async () => {
+    const harness = await host();
+    await expect(
+      harness.behavior.callRpc("prAction", { threadId: "thr_abc123def4", url: "https://github.com/example-org/widget/issues/5", action: "close" }),
+    ).rejects.toThrow();
+    await expect(
+      harness.behavior.callRpc("prAction", { threadId: "../x", url: "https://github.com/example-org/widget/pull/5", action: "close" }),
+    ).rejects.toThrow();
+    await expect(
+      harness.behavior.callRpc("prAction", { threadId: "thr_abc123def4", url: "https://github.com/example-org/widget/pull/5", action: "delete" }),
+    ).rejects.toThrow();
+    await dispose?.();
+    const off = await host({ prActions: false });
+    await expect(
+      off.behavior.callRpc("prAction", { threadId: "thr_abc123def4", url: "https://github.com/example-org/widget/pull/5", action: "close" }),
+    ).rejects.toThrow();
+    expect(harness.inspection.sdk.callsTo("threads.send")).toHaveLength(0);
   });
 
   it("has a CLI for checking and previewing links", async () => {

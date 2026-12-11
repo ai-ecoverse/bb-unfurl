@@ -55,6 +55,8 @@ export type UnfurlResult = z.infer<typeof unfurlResultSchema>;
 export const configSchema = z
   .object({
     standalone: z.boolean(),
+    /** Merge / Close buttons on GitHub pull request cards. */
+    prActions: z.boolean(),
     /** Hover-capable devices: a card for a message's only link, wherever it sits. */
     singleLinkCard: z.boolean(),
     hover: z.boolean(),
@@ -79,5 +81,16 @@ export const rpcContract = defineRpcContract({
   config: {
     input: z.null(),
     output: configSchema,
+  },
+  /** A quick-action button was clicked: tell the thread's agent. */
+  prAction: {
+    input: z
+      .object({
+        threadId: z.string().regex(/^thr_[a-z0-9]{4,40}$/),
+        url: z.string().min(1).max(2048),
+        action: z.enum(["merge", "close"]),
+      })
+      .strict(),
+    output: z.object({ delivery: z.enum(["sent", "queued"]) }).strict(),
   },
 });

@@ -20,6 +20,8 @@ import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { compilePatterns, checkUrl } from "@/lib/url-policy";
 import { MESSAGE_ROOT_SELECTOR, MARKDOWN_SELECTOR, OWN_ATTRIBUTE, scanMessage, type Classify, type MessageLink } from "@/lib/dom-links";
 import { PreviewStore } from "@/lib/preview-store";
+import { prRef, threadIdOf, type PrAction } from "@/lib/actions";
+import { PrActions } from "@/components/pr-actions";
 import { usePortalScopeProps } from "@/lib/portal-scope";
 
 declare const __BB_PLUGIN_ID__: string | undefined;
@@ -52,6 +54,17 @@ function usePreview(key: string, url: string, active: boolean) {
     if (active) previews.request(key, url);
   }, [active, previews, key, url]);
   return result;
+}
+
+/** Merge / Close for a pull request link, when the link sits in a thread's timeline. */
+function usePrActions(anchor: HTMLAnchorElement, url: string, enabled: boolean) {
+  const rpc = useRpc<typeof rpcContract>();
+  const pr = enabled ? prRef(url) : null;
+  const threadId = pr === null ? null : threadIdOf(anchor);
+  if (pr === null || threadId === null) return undefined;
+  const send = (action: PrAction) =>
+    rpc.call("prAction", { threadId, url: pr.url, action }).then((result) => ({ queued: result.delivery === "queued" }));
+  return <PrActions send={send} />;
 }
 
 function useConfig(): UnfurlConfig | null {
@@ -105,31 +118,33 @@ function useInView(target: Element | null): boolean {
 // ---------------------------------------------------------------------------
 // Cards in the message flow
 
-function StandaloneSlot({ link }: { link: MessageLink }) {
+function StandaloneSlot({ link, prActions }: { link: MessageLink; prActions: boolean }) {
   const visible = useInView(link.anchor);
   const result = usePreview(link.key, link.href, visible);
+  const actions = usePrActions(link.anchor, link.href, prActions);
   if (result === null || !result.ok) return null;
   return (
     <CardFrame>
       <div className="mb-2 mt-1">
-        <PreviewCard preview={result.preview} href={link.anchor.href} />
+        <PreviewCard preview={result.preview} href={link.anchor.href} actions={actions} />
       </div>
     </CardFrame>
   );
 }
 
-function CompactItem({ link, visible }: { link: MessageLink; visible: boolean }) {
+function CompactItem({ link, visible, prActions }: { link: MessageLink; visible: boolean; prActions: boolean }) {
   const result = usePreview(link.key, link.href, visible);
+  const actions = usePrActions(link.anchor, link.href, prActions);
   if (result === null || !result.ok) return null;
-  return <CompactCard preview={result.preview} href={link.anchor.href} />;
+  return <CompactCard preview={result.preview} href={link.anchor.href} actions={actions} />;
 }
 
-function CompactSlot({ links, root }: { links: MessageLink[]; root: Element }) {
+function CompactSlot({ links, root, prActions }: { links: MessageLink[]; root: Element; prActions: boolean }) {
   const visible = useInView(root);
   return (
     <div className="mt-2 flex max-w-[520px] flex-col gap-1.5 empty:hidden">
       {links.map((link) => (
-        <CompactItem key={link.key} link={link} visible={visible} />
+        <CompactItem key={link.key} link={link} visible={visible} prActions={prActions} />
       ))}
     </div>
   );
@@ -352,7 +367,11 @@ function MessageCards({ config, touch }: { config: UnfurlConfig; touch: boolean 
     <>
       {slots.map((slot) =>
         createPortal(
-          slot.kind === "card" ? <StandaloneSlot link={slot.links[0]!} /> : <CompactSlot links={slot.links} root={slot.root} />,
+          slot.kind === "card" ? (
+            <StandaloneSlot link={slot.links[0]!} prActions={config.prActions} />
+          ) : (
+            <CompactSlot links={slot.links} root={slot.root} prActions={config.prActions} />
+          ),
           slot.element,
           slot.id,
         ),
@@ -381,8 +400,9 @@ function place(anchor: DOMRect, card: { width: number; height: number }) {
   return { left, top };
 }
 
-function HoverBody({ target }: { target: Hovered }) {
+function HoverBody({ target, prActions }: { target: Hovered; prActions: boolean }) {
   const result = usePreview(target.key, target.url, true);
+  const actions = usePrActions(target.anchor, target.url, prActions);
   if (result === null) {
     let label = target.url;
     try {
@@ -393,10 +413,11 @@ function HoverBody({ target }: { target: Hovered }) {
     return <CardSkeleton label={label} />;
   }
   if (!result.ok) return null;
-  return <PreviewCard preview={result.preview} href={target.anchor.href} />;
+  return <PreviewCard preview={result.preview} href={target.anchor.href} actions={actions} />;
 }
 
 function HoverCards({
+  config,
   classify,
   enabled,
   carded,
@@ -561,7 +582,7 @@ function HoverCards({
       }}
       className="rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xl"
     >
-      <HoverBody key={hovered.key} target={hovered} />
+      <HoverBody key={hovered.key} target={hovered} prActions={config.prActions} />
     </div>,
     document.body,
   );
