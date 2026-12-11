@@ -17,7 +17,7 @@ import { isIpLiteral, isPublicAddress } from "./ip.js";
 import { ALLOWED_PORTS } from "../url-policy.js";
 
 export const USER_AGENT =
-  "Mozilla/5.0 (compatible; bb-unfurl/0.1; +https://github.com/ai-ecoverse/bb-unfurl)";
+  "Mozilla/5.0 (compatible; bb-unfurl/0.2; +https://github.com/ai-ecoverse/bb-unfurl)";
 
 export type FetchErrorCode =
   | "blocked-scheme"

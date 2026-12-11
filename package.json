@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-unfurl",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "keywords": [
     "bb",
@@ -32,7 +32,7 @@
     "screenshots": [
       "./docs/screenshots/single-link.png",
       "./docs/screenshots/inline-cards-light.png",
-      "./docs/screenshots/pr-state.png",
+      "./docs/screenshots/pr-thread-jump.png",
       "./docs/screenshots/hovercard.png",
       "./docs/screenshots/touch-cards.png",
       "./docs/screenshots/inline-cards-dark.png"
