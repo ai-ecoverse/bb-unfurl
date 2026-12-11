@@ -14,6 +14,7 @@ import { MIGRATIONS, UnfurlCache } from "./lib/cache.js";
 import { actionMessage, prRef } from "./lib/actions.js";
 import { activeClaims } from "./lib/claims.js";
 import { GITHUB_PLUGIN_ID, GithubPrState } from "./lib/github-state.js";
+import { PrThreadIndex } from "./lib/pr-threads.js";
 import { ImageProxy } from "./lib/image-proxy.js";
 import { Unfurler, type NetSeams, type StoredPreview } from "./lib/unfurler.js";
 import { checkUrl, compilePatterns } from "./lib/url-policy.js";
@@ -166,6 +167,16 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
     callRpc: (args) => bb.sdk.plugins.callRpc(args as never) as never,
   });
 
+  const prThreads = new PrThreadIndex({
+    callRpc: (args) => bb.sdk.plugins.callRpc(args as never) as never,
+    running: async () => (current.githubState ? runningPlugins() : []),
+    log: (message) => bb.log.info(message),
+    listThreads: async () => {
+      const threads = await bb.sdk.threads.list({ limit: 200, archived: false });
+      return threads.map((thread) => ({ id: thread.id, environmentId: thread.environmentId ?? null }));
+    },
+  });
+
   /** The preview the browser gets: images through the signed proxy route. */
   function present(preview: StoredPreview): Preview {
     return {
@@ -176,6 +187,8 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
   }
 
   async function config(): Promise<UnfurlConfig> {
+    // A window opened: have the PR → thread index ready before its cards ask.
+    if (current.prActions || current.githubState) prThreads.warm();
     const claims = current.respectOtherPlugins ? activeClaims(await runningPlugins()) : [];
     return {
       standalone: current.standalone,
@@ -199,8 +212,9 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
     config,
     async prState({ url }) {
       const pr = prRef(url);
-      if (pr === null) return { available: false as const, reason: "not-a-pull-request" };
-      return github.state(pr);
+      if (pr === null) return { state: null, threads: [], pending: false };
+      const [state, owners] = await Promise.all([github.state(pr), prThreads.threadsFor(pr.url)]);
+      return { state: state.available ? state.state : null, ...owners };
     },
     async prAction({ threadId, url, action }) {
       if (!current.prActions) throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Pull request actions are turned off." });
@@ -215,6 +229,7 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
       });
       // The agent is about to change it: the next read should not come from the cache.
       github.forget(pr);
+      prThreads.invalidate();
       return { delivery: sent.delivery };
     },
   });

@@ -20,7 +20,7 @@ import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { compilePatterns, checkUrl } from "@/lib/url-policy";
 import { MESSAGE_ROOT_SELECTOR, MARKDOWN_SELECTOR, OWN_ATTRIBUTE, scanMessage, type Classify, type MessageLink } from "@/lib/dom-links";
 import { KeyedStore, PreviewStore } from "@/lib/preview-store";
-import type { PrStateResult } from "@/lib/github-state";
+type PrInfo = { state: "open" | "merged" | "closed" | null; threads: string[]; pending: boolean };
 import { isActionMessage, prRef, threadIdOf, type PrAction } from "@/lib/actions";
 import { PrActions } from "@/components/pr-actions";
 import { usePortalScopeProps } from "@/lib/portal-scope";
@@ -57,16 +57,16 @@ function usePreview(key: string, url: string, active: boolean) {
   return result;
 }
 
-let prStates: KeyedStore<PrStateResult> | null = null;
+let prStates: KeyedStore<PrInfo> | null = null;
 
-function usePrStateStore(): KeyedStore<PrStateResult> {
+function usePrStateStore(): KeyedStore<PrInfo> {
   const rpc = useRpc<typeof rpcContract>();
   if (prStates === null) {
-    prStates = new KeyedStore<PrStateResult>(
+    prStates = new KeyedStore<PrInfo>(
       (url) => rpc.call("prState", { url }),
-      // Open PRs change; merged and closed ones do not. "Unknown" is asked again after a minute.
-      (result) => (!result.available ? 60_000 : result.state === "open" ? 60_000 : 60 * 60_000),
-      () => ({ available: false, reason: "error" }),
+      // Open (or unknown) PRs change, and threads start working on them: ask again after a minute.
+      (result) => (result.pending ? 10_000 : result.state === null || result.state === "open" ? 60_000 : 10 * 60_000),
+      () => ({ state: null, threads: [], pending: false }),
     );
   }
   return prStates;
@@ -84,12 +84,22 @@ function usePrActions(anchor: HTMLAnchorElement, url: string, enabled: boolean, 
   useEffect(() => {
     if (active && key !== "") states.request(key, key);
   }, [active, states, key]);
+  // The server is still finding which threads work on this PR: ask again shortly.
+  const pending = state?.pending === true;
+  useEffect(() => {
+    if (!active || !pending || key === "") return;
+    const timer = window.setTimeout(() => states.request(key, key), 10_500);
+    return () => window.clearTimeout(timer);
+    // `state` is a new object per answer, so each pending answer schedules the next ask.
+  }, [active, pending, state, states, key]);
   if (pr === null || threadId === null) return undefined;
-  const known = state?.available ? state.state : null;
-  if (!enabled && known === null) return undefined;
+  const known = state?.state ?? null;
+  // Threads that own this PR, other than the one showing the card.
+  const elsewhere = (state?.threads ?? []).filter((id) => id !== threadId);
+  if (!enabled && known === null && elsewhere.length === 0) return undefined;
   const send = (action: PrAction) =>
     rpc.call("prAction", { threadId, url: pr.url, action }).then((result) => ({ queued: result.delivery === "queued" }));
-  return <PrActions send={send} state={known} buttons={enabled} />;
+  return <PrActions send={send} state={known} buttons={enabled} threads={elsewhere} />;
 }
 
 function useConfig(): UnfurlConfig | null {

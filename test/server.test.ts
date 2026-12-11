@@ -128,23 +128,21 @@ describe("server", () => {
     const asked: string[] = [];
     const harness = await host({}, ["github"], async ({ pluginId, method, outputSchema }) => {
       asked.push(`${pluginId}.${method}`);
+      if (method === "listLinks") {
+        return outputSchema.parse({ links: { "pr:example-org/widget#1234": [{ threadId: "thr_owner12345" }] } });
+      }
       return outputSchema.parse({ items: [{ kind: "pr", number: 1234, state: "MERGED" }] });
     });
     expect(await harness.behavior.callRpc("prState", { url: "https://github.com/example-org/widget/pull/1234/files" })).toEqual({
-      available: true,
       state: "merged",
+      threads: ["thr_owner12345"],
+      pending: false,
     });
-    expect(asked).toEqual(["github.listItems"]);
-    expect(await harness.behavior.callRpc("prState", { url: "https://blog.example-news.dev/a" })).toEqual({
-      available: false,
-      reason: "not-a-pull-request",
-    });
+    expect(asked).toContain("github.listItems");
+    expect(await harness.behavior.callRpc("prState", { url: "https://blog.example-news.dev/a" })).toEqual({ state: null, threads: [], pending: false });
     await dispose?.();
     const without = await host();
-    expect(await without.behavior.callRpc("prState", { url: "https://github.com/example-org/widget/pull/1" })).toEqual({
-      available: false,
-      reason: "github-plugin-not-running",
-    });
+    expect(await without.behavior.callRpc("prState", { url: "https://github.com/example-org/widget/pull/1" })).toEqual({ state: null, threads: [], pending: false });
   });
 
   it("has a CLI for checking and previewing links", async () => {

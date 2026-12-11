@@ -82,13 +82,19 @@ export const rpcContract = defineRpcContract({
     input: z.null(),
     output: configSchema,
   },
-  /** Live state of a GitHub pull request, from bb's GitHub plugin when it runs. */
+  /** Live state of a GitHub pull request and the threads working on it, from bb's GitHub plugins when they run. */
   prState: {
     input: z.object({ url: z.string().min(1).max(2048) }).strict(),
-    output: z.discriminatedUnion("available", [
-      z.object({ available: z.literal(true), state: z.enum(["open", "merged", "closed"]) }).strict(),
-      z.object({ available: z.literal(false), reason: z.string() }).strict(),
-    ]),
+    output: z
+      .object({
+        /** Null when no plugin can tell. */
+        state: z.enum(["open", "merged", "closed"]).nullable(),
+        /** bb threads working on this pull request (its worktree's branch, or started for it), most recent first. */
+        threads: z.array(z.string()),
+        /** The thread index is still being built: ask again in a few seconds. */
+        pending: z.boolean(),
+      })
+      .strict(),
   },
   /** A quick-action button was clicked: tell the thread's agent. */
   prAction: {

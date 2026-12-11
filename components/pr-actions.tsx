@@ -1,6 +1,13 @@
 // Merge / Close on pull request cards. The first click arms the button, the
 // second sends: one stray tap on a phone must not merge to production.
 import { useEffect, useState } from "react";
+import {
+  experimental_ThreadTitleText as ThreadTitleText,
+  experimental_threadDisplayTitle as threadDisplayTitle,
+  experimental_useThread as useThread,
+  useBbNavigate,
+} from "@get-bb/plugin-sdk/app";
+import { Icon } from "@/components/ui/icon";
 import { PR_ACTIONS, PR_ACTION_LABELS, type PrAction } from "@/lib/actions";
 import { cn } from "@/lib/utils";
 
@@ -23,10 +30,34 @@ function StateBadge({ state }: { state: keyof typeof STATE_LABEL }) {
   );
 }
 
+/** A pill that opens a thread working on this pull request. */
+function ThreadJump({ threadId }: { threadId: string }) {
+  const navigate = useBbNavigate();
+  const thread = useThread(threadId);
+  if (thread.status !== "ready") return null;
+  const title = threadDisplayTitle(thread.thread);
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        navigate.toThread(threadId);
+      }}
+      title={`Open the thread working on this pull request: ${title}`}
+      className="inline-flex h-7 min-w-0 max-w-full items-center gap-1 rounded-md border border-border bg-background px-2 text-xs text-foreground hover:bg-muted"
+    >
+      <Icon name="ArrowUpRight" className="size-3.5 shrink-0 text-muted-foreground" />
+      <ThreadTitleText title={title} inline className="truncate" />
+    </button>
+  );
+}
+
 export function PrActions({
   send,
   state: prState = null,
   buttons = true,
+  threads = [],
   className,
 }: {
   /** Resolves to whether the message was queued behind a running turn. */
@@ -35,8 +66,11 @@ export function PrActions({
   state?: "open" | "merged" | "closed" | null;
   /** Merge / Close buttons; off leaves only the state badge. */
   buttons?: boolean;
+  /** Other threads working on this pull request: jump pills. */
+  threads?: string[];
   className?: string;
 }) {
+  const jumps = threads.slice(0, 2).map((id) => <ThreadJump key={id} threadId={id} />);
   const [state, setState] = useState<State>({ kind: "idle" });
 
   useEffect(() => {
@@ -47,18 +81,23 @@ export function PrActions({
 
   // Nothing to merge or close any more: say so instead of offering buttons.
   if (prState === "merged" || prState === "closed" || !buttons) {
-    return prState === null ? null : (
-      <div className={cn("flex items-center gap-1.5", className)}>
-        <StateBadge state={prState} />
+    return prState === null && jumps.length === 0 ? null : (
+      <div className={cn("flex flex-wrap items-center gap-1.5", className)}>
+        {prState !== null ? <StateBadge state={prState} /> : null}
+        {jumps}
       </div>
     );
   }
 
   if (state.kind === "sent") {
     return (
-      <div className={cn("text-xs text-muted-foreground", className)} role="status">
-        {PR_ACTION_LABELS[state.action].sent}
-        {state.queued ? " (queued after the current turn)" : ""}
+      <div className={cn("flex flex-wrap items-center gap-1.5", className)}>
+        <span className="text-xs text-muted-foreground" role="status">
+          {PR_ACTION_LABELS[state.action].sent} here
+          {state.queued ? " (queued after the current turn)" : ""}
+          {jumps.length > 0 ? ". Working on it:" : ""}
+        </span>
+        {jumps}
       </div>
     );
   }
@@ -101,6 +140,7 @@ export function PrActions({
           </button>
         );
       })}
+      {jumps}
       {state.kind === "failed" ? <span className="text-xs text-destructive">{state.message}</span> : null}
     </div>
   );
