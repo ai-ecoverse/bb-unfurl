@@ -1,165 +1,174 @@
-# bb-plugin-unfurl
+# bb-unfurl
 
-A BB plugin that keeps a todo list. It shows every surface a plugin can own:
+Link previews for [bb](https://getbb.app) chat. Links in rendered messages
+turn into Slack-style cards built from OpenGraph, Twitter Card and oEmbed
+metadata. Nothing about how a message is written changes: no directive, no
+special syntax, no setup.
 
-- `server.ts` — the backend: a todo store in `bb.storage.kv`, RPC methods
-  for the page, a `bb unfurl` CLI command, a setting, and a realtime signal
-  that keeps every open page current.
-- `app.tsx` — the frontend: an **Example todos** page in the left sidebar
-  (`app.slots.navPanel`) built from the vendored components.
-- `skills/example-todos/SKILL.md` — a skill that tells agents how to keep the list
-  with `bb unfurl`. BB imports it into agent threads automatically.
-- `PLUGIN_OVERVIEW.md` — the store listing text: a longer version of
-  `bb.description` that the plugin detail page shows under it. See
-  [Store listing](#store-listing).
+- **A link alone on its line** (a bare URL, `<url>`, or `[text](url)` as the
+  whole paragraph) gets an inline card under it: image, title, description,
+  site name, favicon and domain.
+- **A link inside a sentence** stays as it is. On desktop its card opens on
+  hover.
+- **On touch screens**, which cannot hover, compact cards for the links in a
+  message's running text are listed under the message. Tapping one opens the
+  link. Touch is detected with `matchMedia('(hover: none), (pointer: coarse)')`,
+  never the user agent.
 
-Try it: install the plugin, open **Example todos** in the sidebar, then run
-`bb unfurl add "Ship it"` in a terminal. The page updates at once.
+![Inline cards](docs/screenshots/inline-cards-light.png)
 
-## UI components
-
-`components/ui/` is vendored source you own (the shadcn model): edit the
-files freely — they never update out from under you. Add more from the BB
-component registry (the full shadcn set, version-matched to your BB install
-via the pinned ref in `components.json`):
-
-```
-npx shadcn add @bb/select @bb/table
-```
-
-Run `npm install` once before `bb plugin build` — the vendored components'
-npm deps bundle into your dist. React, and BB-shimmed packages like the
-radix portal primitives and `sonner` (`import { toast } from "sonner"`
-reaches BB's own toaster), are provided by the BB app at runtime and never
-bundled. Every shimmed package is declared in `devDependencies` at the
-host's version so those imports typecheck; keep them there (never in
-`dependencies`, which would bundle a second copy), and `bb plugin types`
-repins declared packages alongside the SDK; unused packages may be removed. Ship `dist/` (npm tarball or committed for
-git installs) so people installing your plugin never need npm.
-
-## Manifest
-
-`package.json` is the plugin manifest. Notable fields:
-
-- `bb.server` — backend entry (required).
-- `bb.app` — frontend entry. Delete it, `app.tsx`, `components/`,
-  `hooks/`, and `lib/` for a headless plugin.
-- `bb.skills` — skill roots; omitted here, so BB reads `skills/`. Each
-  directory with a `SKILL.md` is one skill, named after the directory.
-- `bb.name` and `bb.description` — required human-facing identity.
-- `keywords` and `bbMarketplace` — the public marketplace listing; see
-  [Publish](#publish). BB ignores both when it loads the plugin.
-- `bb.branding` — required; declare `icon` as a BB icon name or a
-  plugin-relative compact SVG, or declare `logo.light` (with optional
-  `logo.dark`). Logo assets must be relative `.svg`, `.png`, or
-  `.webp` files.
-- `engines.bb` — supported bb app version range.
-- `engines.bbPluginSdk` — the lowest plugin SDK you need (scaffold:
-  `>=0.6.255`). BB reads this as a floor, not a ceiling: a later
-  SDK in the same major still loads your plugin.
-- `dependencies` — every package your source imports that BB does not provide.
-  `bb plugin build` inlines them into `dist/`, and git installs resolve this
-  list alone, so a build-required package here rather than in
-  `devDependencies` is what keeps your plugin installable. `devDependencies`
-  is for types and tooling only (BB shims React, the portal primitives, and
-  `@get-bb/plugin-sdk` at runtime — never bundle them).
-
-Run `bb plugin build` before publishing git/npm installs. It writes
-`dist/server.js` + `server.meta.json` and `app.js` / `app.css` /
-`app.meta.json`. Each `*.meta.json` stamps SDK major/version,
-`artifactFormatVersion`, `pluginId`, `pluginVersion`, and
-`builtWith` so managed installs can verify the artifacts. `app.meta.json`
-also lists `runtimeSlots`, the shimmed host modules the bundle imports.
-
-## Store listing
-
-Two texts describe the plugin in the store. `bb.description` in package.json
-is the one-sentence hook on every browse card and the lead paragraph on the
-detail page; keep it under about 140 characters. `PLUGIN_OVERVIEW.md` is the
-same claim at length, shown in an Overview section under that paragraph.
-Rewrite the scaffold's copy for your plugin, and update it whenever
-`bb.description` changes, so the two never disagree.
-
-The public marketplace reads this file from your release. Keep it under 4000
-characters (aim for 700 to 1800) and use headings, paragraphs, emphasis, code,
-blockquotes, lists, thematic breaks, and absolute https links only — raw HTML,
-images, tables, footnotes, and task lists are rejected. Do not open with a
-`#` title or repeat `bb.description` verbatim; the page shows both
-directly above.
-
-## Publish
-
-Listing on the public marketplace is self-service, and listings are not
-reviewed by BB:
-
-1. Set `bbMarketplace.category` in package.json to a marketplace category
-   (`bb plugin publish --check` lists them). It is optional but
-   recommended: without one, people browsing by category miss the plugin.
-   Optionally add
-   `secondaryCategories` (up to 3) and `screenshots` (up to 6 relative
-   PNG, JPEG, or WebP paths, at least 1200 px wide and at most 2 MiB each).
-   Other `keywords` become search tags.
-2. Run `bb plugin publish --check`. It checks everything the marketplace
-   checks and prints the exact next steps. It never pushes or publishes.
-3. GitHub: give the public repository the `bb-plugin` topic, then push a
-   release tag such as `v0.1.0` (the `v` is required). npm: keep
-   `bb-plugin` in `keywords` and run `npm publish`.
-
-The listing appears within about 30 minutes. To update it, release a new
-version the same way.
+| Hover on desktop | Compact cards on a phone |
+| --- | --- |
+| ![Hovercard](docs/screenshots/hovercard.png) | ![Touch cards](docs/screenshots/touch-cards.png) |
 
 ## Install
 
-From this directory (`bb plugin new` already ran the install; a fresh clone
-needs it):
-
+```sh
+bb plugin install https://github.com/ai-ecoverse/bb-unfurl
 ```
+
+or from a checkout: `npm install && bb plugin install .`
+
+## What unfurls and what does not
+
+The defaults come from an analysis of about 50,000 links in real agent
+threads ([docs/trace-analysis.md](docs/trace-analysis.md)): 91% of links sit
+inside running text, 81% point at GitHub, and standalone links are rare
+and mostly pasted by the user.
+
+Never unfurled (the link stays a plain link, and no request is made):
+
+- links in code blocks and inline code, and linked images;
+- `localhost`, private and link-local addresses, `.local`/`.internal`/`.lan`
+  and other LAN names, single-label hosts, reserved TLDs (`.test`,
+  `.example`, `.invalid`, `example.com`);
+- `bb://`, `file:`, `vscode:` and every other non-http scheme; links back
+  into bb itself (same origin, `@thread:` links) and bb connect port shares
+  (`*.getbb.app`);
+- sign-in and one-time auth links (`/login`, `/oauth`, npm CLI auth, …) and
+  URLs carrying secrets (`?token=`, signed S3/GCS URLs, …);
+- hosts that always end at a login or bot wall: Slack, Atlassian, Teams,
+  SharePoint, Outlook, Google Mail/Calendar/Meet, Zoom, Figma, Amazon, …;
+- anything matching your own skip patterns.
+
+A page without metadata gets no card. A page with only a `<title>` gets a
+card without an image.
+
+Per message: at most 3 inline cards (later standalone links fall back to
+hover) and 4 compact cards on touch screens. Duplicate links (same URL up to
+tracking parameters, fragment and trailing slash) get one card.
+
+### Sites that say little to bots
+
+| Site | What Unfurl asks instead |
+| --- | --- |
+| YouTube, Vimeo, Reddit, Spotify, TikTok | oEmbed, without loading the page |
+| X / Twitter | OpenGraph (served to bots), oEmbed when the page refuses |
+| npm package pages | the registry's JSON API (the page has a bot challenge) |
+| Any page advertising `application/json+oembed` | that endpoint, when the page lacks an image or description |
+| PDFs and images | a file card from the response headers (name, type, size) or the image itself |
+| JSON and other files | no card |
+
+### Coexisting with Link Hovercards
+
+[Link Hovercards](https://github.com/bborn/bb-plugin-link-hovercards) shows
+live state for GitHub pull requests, issues and Linear issues on hover.
+While it runs, Unfurl leaves hover and the touch list for those links to it,
+so a link never gets two hovercards. Standalone links still get Unfurl's
+inline card. Turn this off with the `respectOtherPlugins` setting.
+
+## How it works
+
+The frontend is one `experimental_appOverlay`. It watches bb's rendered
+Markdown (`[data-message-column] [data-markdown-preview]`) with a
+MutationObserver, waits until a message has stopped changing (streaming
+replies), reads the links bb rendered, and inserts small
+`<div data-bb-unfurl>` slots after standalone paragraphs and at the end of
+the message. The cards are React portals into those slots. It never moves or
+edits bb's own nodes, and a preview is fetched only once its link scrolls
+into view.
+
+The server does all fetching, because of CORS, bb connect and phones:
+
+- **Library:** [open-graph-scraper](https://github.com/jshemas/openGraphScraper)
+  in its HTML-only mode parses OpenGraph, Twitter Card, Dublin Core, JSON-LD,
+  `<title>` and the meta description. It is actively maintained, typed, and
+  bundles with `bb plugin build`. unfurl.js was the other candidate; it has
+  not had a release since early 2024, still uses node-fetch 2, and offers no
+  way to put an SSRF guard in front of its own requests. Keeping the network
+  in this plugin means pages, oEmbed calls and images all go through the same
+  guard.
+- **SSRF guard** (`lib/net/safe-fetch.ts`): http and https only, ports 80,
+  443, 8080 and 8443, no credentials in URLs. Every address DNS returns must
+  be public (no loopback, RFC 1918, CGNAT, link-local/metadata, multicast,
+  ULA, documentation ranges, or IPv4 inside IPv6), checked inside the lookup
+  the socket connects with, so DNS rebinding cannot swap the address.
+  Redirects are followed by hand (at most 5), each hop checked again.
+  8-second deadline, 1.5 MB HTML cap after decompression (reading stops at
+  `</head>`), 5 MB image cap. No cookies; the User-Agent is
+  `Mozilla/5.0 (compatible; bb-unfurl/0.1; +https://github.com/ai-ecoverse/bb-unfurl)`.
+- **Images** never hot-link. The card loads them from the plugin's own route
+  (`/api/v1/plugins/unfurl/http/img?u=…&s=…`), which only serves URLs the
+  server signed (HMAC), fetches them through the same guard, checks the
+  bytes really are an image, caches them, and serves them with `nosniff` and
+  a sandboxing CSP. Same-origin images work through bb connect and on
+  phones: no mixed content, no third-party cookies or referrers, no hotlink
+  protection.
+- **Cache:** the plugin's SQLite database keeps previews (24 hours by
+  default), failures (15 minutes for timeouts and 5xx, 24 hours for 4xx,
+  login walls and pages without metadata), and images (7 days, at most
+  128 MiB, least recently shown dropped first). An hourly schedule prunes it.
+
+## Settings
+
+`bb plugin config unfurl` or Settings → Installed plugins → Unfurl:
+
+| Setting | Default | |
+| --- | --- | --- |
+| `standalone` | on | Inline cards for links on their own line |
+| `hover` | on | Hovercards for links in running text (desktop) |
+| `touchCards` | on | Compact cards under messages on touch screens |
+| `maxStandalone` | 3 | Inline cards per message |
+| `maxCompact` | 4 | Compact cards per message |
+| `skipPatterns` | empty | One per line: a host (`*.corp.example.com`), a URL prefix without the scheme (`github.com/*/pull/*`), or `/regex/` |
+| `respectOtherPlugins` | on | Leave GitHub/Linear hover to Link Hovercards while it runs |
+| `cacheHours` | 24 | How long a preview is kept |
+
+## CLI
+
+```sh
+bb unfurl check <url>          # would this URL unfurl? (no request)
+bb unfurl preview <url>        # the card's text, fetched or from the cache
+bb unfurl preview <url> --json
+bb unfurl cache stats
+bb unfurl cache clear
+```
+
+## Development
+
+```sh
 npm install
-bb plugin install .
+npm test              # vitest: policy, DOM scanning, SSRF guard, parsers, server
+npm run typecheck
+bb plugin install .   # once
+bb plugin dev         # rebuild and reload on save
 ```
 
-After editing sources, reload:
+Server tests run against local HTML fixtures served from 127.0.0.1 (the
+fixture server answers by Host header); nothing touches the network. The
+message fixtures in `test/fixtures/messages.ts` are modelled on real trace
+shapes, with every name, host and ID replaced by a placeholder.
 
-```
-bb plugin reload unfurl
-```
+## Known limits
 
-Or let `bb plugin dev` rebuild and reload on every save.
+- Pages that render their metadata with JavaScript (some single-page apps,
+  private Notion pages) have nothing to read without a browser and get no
+  card.
+- Private GitHub repositories answer 404 to a server without a session; those
+  links stay plain.
+- Cards appear once their metadata arrives, so a message can grow a little
+  after it first renders. Cached previews render at once.
 
-## Configure
+## License
 
-```
-bb plugin config unfurl
-bb plugin config unfurl set showDone false
-bb plugin reload unfurl
-```
-
-## Types & API reference
-
-The plugin API ships as the npm package `@get-bb/plugin-sdk`, pinned to an
-exact version in `devDependencies` (`0.6.255` — the SDK of the BB
-that scaffolded this plugin). After `npm install`, the full surface is on disk
-at:
-
-```
-node_modules/@get-bb/plugin-sdk/bundled-types/bb-plugin-sdk.d.ts      # backend
-node_modules/@get-bb/plugin-sdk/bundled-types/bb-plugin-sdk-app.d.ts  # frontend
-```
-
-Your editor and `tsc` resolve `@get-bb/plugin-sdk` there through ordinary node
-resolution — no path mapping. These are readable declarations: open them for an
-exact signature.
-
-The SDK surface grows with every BB release, so the pin has to track the BB you
-actually run:
-
-```
-bb plugin types          # sync this plugin's SDK surface to the running BB
-bb plugin types --check  # CI: fail when it does not match
-```
-
-Ask BB to write plugins for you: the `bb-plugin-authoring` skill documents
-the whole surface with examples.
-
-Confused by the API, or need something the types don't explain? Clone the BB
-repo and read the source: <https://github.com/get-bb/bb>.
+MIT

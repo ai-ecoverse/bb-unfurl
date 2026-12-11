@@ -1,0 +1,51 @@
+# bb-unfurl
+
+GitHub: https://github.com/ai-ecoverse/bb-unfurl
+Package: `bb-plugin-unfurl` (not on npm; installs from git)
+bb plugin id: `unfurl` (from the package name)
+CLI: `bb unfurl check|preview|cache stats|cache clear`
+Marketplace: self-service listing via the `bb-plugin` topic and `vX.Y.Z` tags. Nothing is tagged yet; do not tag or publish without asking the owner.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `server.ts` | Factory: settings, SQLite cache, RPC (`unfurl`, `config`), signed image route `GET /img`, hourly prune, `bb unfurl` CLI. `createPlugin({ net })` takes network seams for tests. |
+| `contract.ts` | Zod schemas shared by server and app (`Preview`, `UnfurlResult`, `UnfurlConfig`). |
+| `app.tsx` | One `experimental_appOverlay`: MutationObserver over `[data-message-column] [data-markdown-preview]`, slots + portals for inline and touch cards, hovercards. |
+| `components/preview-card.tsx` | `PreviewCard` (inline + hover), `CompactCard` (touch), skeleton. |
+| `lib/url-policy.ts` | Pure URL policy shared by browser and server: schemes, private/reserved hosts, bb hosts, auth walls, sensitive URLs, ports, skip patterns, cache keys. |
+| `lib/claims.ts` | URL patterns other plugins own (Link Hovercards). |
+| `lib/dom-links.ts` | Pure DOM scan of one message: standalone vs inline, code exclusion, dedupe, caps. |
+| `lib/net/ip.ts`, `lib/net/safe-fetch.ts` | SSRF guard and the only HTTP client. |
+| `lib/metadata.ts` | open-graph-scraper (HTML-only mode) + cheerio extras (favicon, theme-color, oEmbed discovery). |
+| `lib/providers.ts` | oEmbed providers and the npm registry. |
+| `lib/unfurler.ts` | Policy → cache → fetch → parse; failure TTLs. |
+| `lib/image-proxy.ts` | HMAC-signed same-origin image route, image sniffing, inert headers. |
+| `lib/cache.ts` | SQLite tables `previews` and `images` (append-only `MIGRATIONS`). |
+| `lib/preview-store.ts` | Per-window client cache with a 4-request concurrency cap. |
+| `docs/trace-analysis.md` | Why the defaults are what they are. |
+
+## Rules
+
+- All fetching goes through `safeFetch`. Never call `fetch`, `http.request` or a library that fetches on its own.
+- The server re-checks every URL with `checkUrl`; the browser's classification is not trusted.
+- Images reach the browser only through `ImageProxy.src()`; never return a third-party image URL to the app.
+- `MIGRATIONS` in `lib/cache.ts` is append-only.
+- The overlay never edits or moves bb's nodes. It only inserts and removes its own `[data-bb-unfurl]` elements, and every scan skips them.
+- Tests never touch the network: use `test/fixture-server.ts` (answers by Host header) and its `net` seams.
+- Fixtures are anonymized: placeholders such as `example-org`, `*.example-news.dev`, `customer-a.example`. No real customer names, internal hosts, private repos, Slack/Jira IDs or tokens. Raw trace extracts never enter the repo; scratch work goes in `mktemp -d`.
+
+## Verify
+
+```sh
+npm test
+npm run typecheck
+bb plugin build .
+bb plugin install . --yes   # path install; then `bb plugin reload unfurl` after server changes
+bb plugin publish --check
+```
+
+For UI changes, check a real thread at desktop width and at a 390–412 px touch viewport (`hasTouch`, `isMobile`): standalone card, hovercard, compact list, dark mode.
+
+Commits: conventional messages, files added one by one (`git add -A` / `git add .` are blocked).

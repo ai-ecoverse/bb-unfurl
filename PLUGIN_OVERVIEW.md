@@ -1,21 +1,48 @@
-Keep a todo list beside the work it belongs to, in the sidebar and in
-your agent threads.
+Links in bb chat become cards you can read without opening them: the page's
+image, title, description, site and favicon, laid out like Slack's unfurls.
+It works on every message, written by you or by an agent, with nothing to
+type differently.
 
 ## What you get
 
-- An **Example todos** page in the left sidebar that adds, completes, and
-  removes todos.
-- A `bb unfurl` command that does the same from a terminal.
-- Live updates, so a change made in one place reaches every open page at once.
+- **Inline cards** under a link that stands on its own line, a bare URL or a
+  Markdown link with its own text.
+- **Hovercards** for links inside a sentence: rest the pointer on one and
+  its card opens.
+- **Compact cards on phones and tablets**, which cannot hover: the links in
+  a message's running text are listed under it, and a tap opens the link.
+- Cards for YouTube, Vimeo, Reddit, Spotify and TikTok through oEmbed, X
+  posts, npm packages through the registry, and file cards for PDFs and
+  images.
 
 ## How it works
 
-The todos live in this plugin's own storage on the BB server, one list per
-installation. Nothing leaves the machine, and the plugin needs no account, API
-key, or external service.
+Previews are fetched by your bb server, never by the browser, so they work
+through bb connect and on an iPhone. Images load from the plugin's own
+route, so nothing is hot-linked. Every request goes through an SSRF guard:
+public addresses only (checked after DNS and after every redirect), a
+timeout, a size cap and a redirect cap. Results, including failures, are
+cached in the plugin's database.
 
-## For agents
+Links that should not leave your machine never do: localhost, private
+networks, `.local` hosts, `bb://` and file links, bb thread links, bb connect
+port shares, sign-in links and URLs that carry tokens. Links in code never
+unfurl. A page without metadata keeps its plain link.
 
-The bundled skill tells an agent to read the list with `bb unfurl list`, add
-one todo at a time with `bb unfurl add`, and close finished work with
-`bb unfurl done`.
+## Works with Link Hovercards
+
+While [Link Hovercards](https://github.com/bborn/bb-plugin-link-hovercards)
+runs, its GitHub pull request, issue and Linear links keep its hovercard, so
+no link gets two.
+
+## Settings and commands
+
+Caps per message, which card types to show, your own never-unfurl patterns
+and the cache lifetime are in the plugin's settings. `bb unfurl check <url>`
+and `bb unfurl preview <url>` show what a link would get; `bb unfurl cache
+clear` refetches everything.
+
+## Requirements
+
+None: no account, no API key, no external service. The bb server needs
+outbound internet access to read the pages it previews.
