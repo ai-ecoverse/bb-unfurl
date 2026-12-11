@@ -271,9 +271,16 @@ function MessageCards({ config, touch }: { config: UnfurlConfig; touch: boolean 
       pending.set(root, { sig, timer });
     };
 
+    // Only the messages a mutation touched are looked at again, so a reply
+    // streaming in one thread does not re-read every message on screen.
+    const dirty = new Set<Element>();
+    let removed = false;
     const sweep = () => {
       frame = 0;
-      for (const root of Array.from(document.querySelectorAll(MESSAGE_ROOT_SELECTOR))) settle(root);
+      for (const root of dirty) settle(root);
+      dirty.clear();
+      if (!removed) return;
+      removed = false;
       let dropped = false;
       for (const root of perRoot.keys()) {
         if (!root.isConnected) {
@@ -283,20 +290,44 @@ function MessageCards({ config, touch }: { config: UnfurlConfig; touch: boolean 
       }
       if (dropped) publish();
     };
+    const own = (node: Node) => node instanceof Element && node.hasAttribute(OWN_ATTRIBUTE);
+    const collect = (node: Node) => {
+      const element = node instanceof Element ? node : node.parentElement;
+      if (element === null) return;
+      const root = element.closest(MESSAGE_ROOT_SELECTOR);
+      if (root !== null) dirty.add(root);
+      else if (node instanceof Element) for (const inner of Array.from(node.querySelectorAll(MESSAGE_ROOT_SELECTOR))) dirty.add(inner);
+    };
 
     const observer = new MutationObserver((mutations) => {
-      // Ignore our own slots rendering.
-      const foreign = mutations.some((mutation) => {
+      for (const mutation of mutations) {
         const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
-        if (target?.closest(`[${OWN_ATTRIBUTE}]`)) return false;
-        if (mutation.type === "attributes") return false;
-        for (const node of Array.from(mutation.addedNodes)) if (!(node instanceof Element && node.hasAttribute(OWN_ATTRIBUTE))) return true;
-        for (const node of Array.from(mutation.removedNodes)) if (!(node instanceof Element && node.hasAttribute(OWN_ATTRIBUTE))) return true;
-        return mutation.type === "characterData";
-      });
-      if (foreign && frame === 0) frame = window.requestAnimationFrame(sweep);
+        // Our own slots rendering cards is not a change to the message.
+        if (target?.closest(`[${OWN_ATTRIBUTE}]`)) continue;
+        if (mutation.type === "characterData") {
+          collect(mutation.target);
+          continue;
+        }
+        let foreign = false;
+        for (const node of Array.from(mutation.addedNodes)) {
+          if (own(node)) continue;
+          foreign = true;
+          collect(node);
+        }
+        for (const node of Array.from(mutation.removedNodes)) {
+          // A card slot that went away with something else: put it back if the message is still here.
+          if (own(node)) collect(mutation.target);
+          else {
+            foreign = true;
+            removed = true;
+          }
+        }
+        if (foreign) collect(mutation.target);
+      }
+      if ((dirty.size > 0 || removed) && frame === 0) frame = window.requestAnimationFrame(sweep);
     });
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    for (const root of Array.from(document.querySelectorAll(MESSAGE_ROOT_SELECTOR))) dirty.add(root);
     sweep();
 
     return () => {
