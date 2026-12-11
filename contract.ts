@@ -82,6 +82,14 @@ export const rpcContract = defineRpcContract({
     input: z.null(),
     output: configSchema,
   },
+  /** Live state of a GitHub pull request, from bb's GitHub plugin when it runs. */
+  prState: {
+    input: z.object({ url: z.string().min(1).max(2048) }).strict(),
+    output: z.discriminatedUnion("available", [
+      z.object({ available: z.literal(true), state: z.enum(["open", "merged", "closed"]) }).strict(),
+      z.object({ available: z.literal(false), reason: z.string() }).strict(),
+    ]),
+  },
   /** A quick-action button was clicked: tell the thread's agent. */
   prAction: {
     input: z

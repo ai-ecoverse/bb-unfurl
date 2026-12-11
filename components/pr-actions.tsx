@@ -8,12 +8,33 @@ const ARMED_MS = 4_000;
 
 type State = { kind: "idle" } | { kind: "armed"; action: PrAction } | { kind: "sending"; action: PrAction } | { kind: "sent"; action: PrAction; queued: boolean } | { kind: "failed"; message: string };
 
+const STATE_LABEL = { open: "Open", merged: "Merged", closed: "Closed" } as const;
+const STATE_CLASS = {
+  open: "border-emerald-600/40 text-emerald-700 dark:text-emerald-400",
+  merged: "border-violet-600/40 text-violet-700 dark:text-violet-400",
+  closed: "border-border text-muted-foreground",
+} as const;
+
+function StateBadge({ state }: { state: keyof typeof STATE_LABEL }) {
+  return (
+    <span className={cn("inline-flex h-6 items-center rounded-full border px-2 text-[11px] font-medium", STATE_CLASS[state])}>
+      {STATE_LABEL[state]}
+    </span>
+  );
+}
+
 export function PrActions({
   send,
+  state: prState = null,
+  buttons = true,
   className,
 }: {
   /** Resolves to whether the message was queued behind a running turn. */
   send: (action: PrAction) => Promise<{ queued: boolean }>;
+  /** The PR's state from bb's GitHub plugin; null when nothing knows it. */
+  state?: "open" | "merged" | "closed" | null;
+  /** Merge / Close buttons; off leaves only the state badge. */
+  buttons?: boolean;
   className?: string;
 }) {
   const [state, setState] = useState<State>({ kind: "idle" });
@@ -23,6 +44,15 @@ export function PrActions({
     const timer = window.setTimeout(() => setState({ kind: "idle" }), ARMED_MS);
     return () => window.clearTimeout(timer);
   }, [state]);
+
+  // Nothing to merge or close any more: say so instead of offering buttons.
+  if (prState === "merged" || prState === "closed" || !buttons) {
+    return prState === null ? null : (
+      <div className={cn("flex items-center gap-1.5", className)}>
+        <StateBadge state={prState} />
+      </div>
+    );
+  }
 
   if (state.kind === "sent") {
     return (
@@ -50,6 +80,7 @@ export function PrActions({
 
   return (
     <div className={cn("flex flex-wrap items-center gap-1.5", className)}>
+      {prState !== null ? <StateBadge state={prState} /> : null}
       {PR_ACTIONS.map((action) => {
         const armed = (state.kind === "armed" || state.kind === "sending") && state.action === action;
         return (

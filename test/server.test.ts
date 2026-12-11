@@ -19,16 +19,23 @@ afterEach(async () => {
   dispose = null;
 });
 
-async function host(settings: Record<string, string | number | boolean> = {}, running: string[] = []) {
+async function host(
+  settings: Record<string, string | number | boolean> = {},
+  running: string[] = [],
+  callRpc: (args: { pluginId: string; method: string; outputSchema: { parse(v: unknown): unknown } }) => Promise<unknown> = async () => {
+    throw new Error("no plugin");
+  },
+) {
   const { bb, harness } = createFakePluginHost({
     pluginId: "unfurl",
     settings,
     sdk: {
-      plugins: {
-        list: async () => ({ plugins: running.map((id) => ({ id, enabled: true, status: "running" })) }) as never,
-      },
       threads: {
         send: async () => ({ ok: true, delivery: "sent", messageSequence: 7 }) as never,
+      },
+      plugins: {
+        list: async () => ({ plugins: running.map((id) => ({ id, enabled: true, status: "running" })) }) as never,
+        callRpc: callRpc as never,
       },
     },
   });
@@ -115,6 +122,29 @@ describe("server", () => {
       off.behavior.callRpc("prAction", { threadId: "thr_abc123def4", url: "https://github.com/example-org/widget/pull/5", action: "close" }),
     ).rejects.toThrow();
     expect(harness.inspection.sdk.callsTo("threads.send")).toHaveLength(0);
+  });
+
+  it("reports pull request state through bb's GitHub plugin when it runs", async () => {
+    const asked: string[] = [];
+    const harness = await host({}, ["github"], async ({ pluginId, method, outputSchema }) => {
+      asked.push(`${pluginId}.${method}`);
+      return outputSchema.parse({ items: [{ kind: "pr", number: 1234, state: "MERGED" }] });
+    });
+    expect(await harness.behavior.callRpc("prState", { url: "https://github.com/example-org/widget/pull/1234/files" })).toEqual({
+      available: true,
+      state: "merged",
+    });
+    expect(asked).toEqual(["github.listItems"]);
+    expect(await harness.behavior.callRpc("prState", { url: "https://blog.example-news.dev/a" })).toEqual({
+      available: false,
+      reason: "not-a-pull-request",
+    });
+    await dispose?.();
+    const without = await host();
+    expect(await without.behavior.callRpc("prState", { url: "https://github.com/example-org/widget/pull/1" })).toEqual({
+      available: false,
+      reason: "github-plugin-not-running",
+    });
   });
 
   it("has a CLI for checking and previewing links", async () => {

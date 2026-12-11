@@ -19,7 +19,8 @@ import { CardFrame, CardSkeleton, CompactCard, PreviewCard } from "@/components/
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { compilePatterns, checkUrl } from "@/lib/url-policy";
 import { MESSAGE_ROOT_SELECTOR, MARKDOWN_SELECTOR, OWN_ATTRIBUTE, scanMessage, type Classify, type MessageLink } from "@/lib/dom-links";
-import { PreviewStore } from "@/lib/preview-store";
+import { KeyedStore, PreviewStore } from "@/lib/preview-store";
+import type { PrStateResult } from "@/lib/github-state";
 import { isActionMessage, prRef, threadIdOf, type PrAction } from "@/lib/actions";
 import { PrActions } from "@/components/pr-actions";
 import { usePortalScopeProps } from "@/lib/portal-scope";
@@ -56,15 +57,39 @@ function usePreview(key: string, url: string, active: boolean) {
   return result;
 }
 
-/** Merge / Close for a pull request link, when the link sits in a thread's timeline. */
-function usePrActions(anchor: HTMLAnchorElement, url: string, enabled: boolean) {
+let prStates: KeyedStore<PrStateResult> | null = null;
+
+function usePrStateStore(): KeyedStore<PrStateResult> {
   const rpc = useRpc<typeof rpcContract>();
-  const pr = enabled ? prRef(url) : null;
+  if (prStates === null) {
+    prStates = new KeyedStore<PrStateResult>(
+      (url) => rpc.call("prState", { url }),
+      // Open PRs change; merged and closed ones do not. "Unknown" is asked again after a minute.
+      (result) => (!result.available ? 60_000 : result.state === "open" ? 60_000 : 60 * 60_000),
+      () => ({ available: false, reason: "error" }),
+    );
+  }
+  return prStates;
+}
+
+/** Merge / Close (and the PR's state, when bb's GitHub plugin can tell) for a pull request link in a thread's timeline. */
+function usePrActions(anchor: HTMLAnchorElement, url: string, enabled: boolean, active: boolean) {
+  const rpc = useRpc<typeof rpcContract>();
+  const states = usePrStateStore();
+  const pr = prRef(url);
   const threadId = pr === null ? null : threadIdOf(anchor);
+  const key = pr?.url ?? "";
+  const subscribe = useCallback((notify: () => void) => (key === "" ? () => {} : states.subscribe(key, notify)), [states, key]);
+  const state = useSyncExternalStore(subscribe, () => (key === "" ? null : states.peek(key)));
+  useEffect(() => {
+    if (active && key !== "") states.request(key, key);
+  }, [active, states, key]);
   if (pr === null || threadId === null) return undefined;
+  const known = state?.available ? state.state : null;
+  if (!enabled && known === null) return undefined;
   const send = (action: PrAction) =>
     rpc.call("prAction", { threadId, url: pr.url, action }).then((result) => ({ queued: result.delivery === "queued" }));
-  return <PrActions send={send} />;
+  return <PrActions send={send} state={known} buttons={enabled} />;
 }
 
 function useConfig(): UnfurlConfig | null {
@@ -121,7 +146,7 @@ function useInView(target: Element | null): boolean {
 function StandaloneSlot({ link, prActions }: { link: MessageLink; prActions: boolean }) {
   const visible = useInView(link.anchor);
   const result = usePreview(link.key, link.href, visible);
-  const actions = usePrActions(link.anchor, link.href, prActions);
+  const actions = usePrActions(link.anchor, link.href, prActions, visible);
   if (result === null || !result.ok) return null;
   return (
     <CardFrame>
@@ -134,7 +159,7 @@ function StandaloneSlot({ link, prActions }: { link: MessageLink; prActions: boo
 
 function CompactItem({ link, visible, prActions }: { link: MessageLink; visible: boolean; prActions: boolean }) {
   const result = usePreview(link.key, link.href, visible);
-  const actions = usePrActions(link.anchor, link.href, prActions);
+  const actions = usePrActions(link.anchor, link.href, prActions, visible);
   if (result === null || !result.ok) return null;
   return <CompactCard preview={result.preview} href={link.anchor.href} actions={actions} />;
 }
@@ -406,7 +431,7 @@ function place(anchor: DOMRect, card: { width: number; height: number }) {
 
 function HoverBody({ target, prActions }: { target: Hovered; prActions: boolean }) {
   const result = usePreview(target.key, target.url, true);
-  const actions = usePrActions(target.anchor, target.url, prActions);
+  const actions = usePrActions(target.anchor, target.url, prActions, true);
   if (result === null) {
     let label = target.url;
     try {

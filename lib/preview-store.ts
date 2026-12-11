@@ -3,28 +3,35 @@
 // flood the server (or a phone's connection through bb connect).
 import type { UnfurlResult } from "../contract.js";
 
-type Fetcher = (url: string) => Promise<UnfurlResult>;
-
 const MAX_PARALLEL = 4;
 /** Failures are retried after this long in one window; the server keeps its own negative cache. */
 const RETRY_FAILED_MS = 10 * 60_000;
 const MAX_ENTRIES = 2_000;
 
-interface Entry {
-  result: UnfurlResult | null;
-  promise: Promise<UnfurlResult> | null;
+interface Entry<T> {
+  result: T | null;
+  promise: Promise<T> | null;
   at: number;
   listeners: Set<() => void>;
 }
 
-export class PreviewStore {
-  private readonly entries = new Map<string, Entry>();
+/** How long an answer stays good in this window before `request` asks again. */
+export type FreshFor<T> = (result: T) => number;
+
+const previewFreshFor: FreshFor<UnfurlResult> = (result) => (result.ok ? Number.POSITIVE_INFINITY : RETRY_FAILED_MS);
+
+export class KeyedStore<T> {
+  private readonly entries = new Map<string, Entry<T>>();
   private readonly queue: (() => void)[] = [];
   private active = 0;
 
-  constructor(private readonly fetcher: Fetcher) {}
+  constructor(
+    private readonly fetcher: (url: string) => Promise<T>,
+    private readonly freshFor: FreshFor<T>,
+    private readonly onError: (cause: unknown) => T,
+  ) {}
 
-  private entry(key: string): Entry {
+  private entry(key: string): Entry<T> {
     let entry = this.entries.get(key);
     if (entry === undefined) {
       entry = { result: null, promise: null, at: 0, listeners: new Set() };
@@ -42,7 +49,7 @@ export class PreviewStore {
   }
 
   /** The answer so far, without asking. */
-  peek(key: string): UnfurlResult | null {
+  peek(key: string): T | null {
     return this.entries.get(key)?.result ?? null;
   }
 
@@ -56,12 +63,12 @@ export class PreviewStore {
   request(key: string, url: string): void {
     const entry = this.entry(key);
     if (entry.promise !== null) return;
-    if (entry.result !== null && (entry.result.ok || Date.now() - entry.at < RETRY_FAILED_MS)) return;
-    entry.promise = new Promise<UnfurlResult>((resolve) => {
+    if (entry.result !== null && Date.now() - entry.at < this.freshFor(entry.result)) return;
+    entry.promise = new Promise<T>((resolve) => {
       const run = () => {
         this.active++;
         this.fetcher(url)
-          .catch((cause: unknown): UnfurlResult => ({ ok: false, reason: cause instanceof Error ? cause.message : "error" }))
+          .catch((cause: unknown): T => this.onError(cause))
           .then((result) => {
             entry.result = result;
             entry.at = Date.now();
@@ -77,5 +84,12 @@ export class PreviewStore {
       if (this.active < MAX_PARALLEL) run();
       else this.queue.push(run);
     });
+  }
+}
+
+/** Previews: a card never expires within a window; a failure is retried after ten minutes. */
+export class PreviewStore extends KeyedStore<UnfurlResult> {
+  constructor(fetcher: (url: string) => Promise<UnfurlResult>) {
+    super(fetcher, previewFreshFor, (cause) => ({ ok: false, reason: cause instanceof Error ? cause.message : "error" }));
   }
 }

@@ -13,6 +13,7 @@ import { rpcContract, type Preview, type UnfurlConfig } from "./contract.js";
 import { MIGRATIONS, UnfurlCache } from "./lib/cache.js";
 import { actionMessage, prRef } from "./lib/actions.js";
 import { activeClaims } from "./lib/claims.js";
+import { GITHUB_PLUGIN_ID, GithubPrState } from "./lib/github-state.js";
 import { ImageProxy } from "./lib/image-proxy.js";
 import { Unfurler, type NetSeams, type StoredPreview } from "./lib/unfurler.js";
 import { checkUrl, compilePatterns } from "./lib/url-policy.js";
@@ -89,6 +90,13 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
         "A click tells the thread's agent which button you clicked; the agent does the merging or closing. Buttons ask for a second click to confirm.",
       default: true,
     },
+    githubState: {
+      type: "boolean",
+      label: "Pull request state from the GitHub plugin",
+      description:
+        "When bb's GitHub plugin is installed, pull request cards show Open, Merged or Closed, and merged or closed ones get no Merge/Close buttons.",
+      default: true,
+    },
     respectOtherPlugins: {
       type: "boolean",
       label: "Leave hover to other link plugins",
@@ -153,6 +161,11 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
     }
   }
 
+  const github = new GithubPrState({
+    available: async () => current.githubState && (await runningPlugins()).includes(GITHUB_PLUGIN_ID),
+    callRpc: (args) => bb.sdk.plugins.callRpc(args as never) as never,
+  });
+
   /** The preview the browser gets: images through the signed proxy route. */
   function present(preview: StoredPreview): Preview {
     return {
@@ -184,6 +197,11 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
       return outcome.ok ? { ok: true as const, preview: present(outcome.preview) } : outcome;
     },
     config,
+    async prState({ url }) {
+      const pr = prRef(url);
+      if (pr === null) return { available: false as const, reason: "not-a-pull-request" };
+      return github.state(pr);
+    },
     async prAction({ threadId, url, action }) {
       if (!current.prActions) throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Pull request actions are turned off." });
       const pr = prRef(url);
@@ -195,6 +213,8 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
         input: [{ type: "text", text: actionMessage(action, pr), mentions: [] }],
         pluginSubmission: { pluginId: bb.pluginId, data: { kind: "pr-action", action, url: pr.url } },
       });
+      // The agent is about to change it: the next read should not come from the cache.
+      github.forget(pr);
       return { delivery: sent.delivery };
     },
   });
