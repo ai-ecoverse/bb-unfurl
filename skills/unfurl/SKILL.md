@@ -1,0 +1,46 @@
+---
+name: unfurl
+description: "How links in bb chat turn into preview cards (Unfurl plugin), and the `bb unfurl` command to check or preview a URL and manage the preview cache."
+---
+
+# Unfurl: link previews in bb chat
+
+Links in rendered messages unfurl on their own. Nothing about how you write
+a message changes, and there is no directive to emit.
+
+- A link alone on its line (a bare URL, `<url>`, or `[text](url)` as the
+  whole paragraph) gets an inline preview card under it: image, title,
+  description, site and favicon.
+- A link inside a sentence stays as it is. On desktop its card opens on
+  hover. On touch screens, compact cards for those links are listed under
+  the message (at most 4 per message by default).
+- Links in code blocks and inline code never unfurl. Neither do localhost,
+  private-network and `.local` hosts, `bb://` and other app schemes, bb
+  thread links, bb connect port shares (`*.getbb.app`), sign-in links and
+  URLs that carry tokens, nor hosts that are always behind a login (Slack,
+  Jira, SharePoint, …).
+- No metadata means no card: the plain link stays.
+
+When you want the user to see a preview of a page, put its URL on its own
+line. Put at most three such links in one message; later ones fall back to
+hover.
+
+## Commands
+
+```sh
+bb unfurl check <url>        # would this URL unfurl? (no request)
+bb unfurl preview <url>      # fetch (or read from cache) and print the card's text
+bb unfurl preview <url> --json
+bb unfurl cache stats
+bb unfurl cache clear        # refetch every link the next time it shows
+```
+
+`preview` exits 1 with the reason (`http-404`, `no-metadata`, `login-wall`,
+`blocked-address`, …) when a URL gets no card.
+
+## Settings
+
+`bb plugin config unfurl` shows them: inline cards, hover cards, touch
+cards, the per-message caps, `skipPatterns` (one host, URL prefix or
+`/regex/` per line), `respectOtherPlugins` (leave GitHub and Linear hover
+to Link Hovercards while it runs) and `cacheHours`.

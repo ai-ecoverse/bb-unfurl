@@ -1,198 +1,543 @@
-// bb-plugin-unfurl — a BB plugin frontend entry.
+// bb-plugin-unfurl — frontend entry.
 //
-// Compiled by `bb plugin build` into dist/app.js + dist/app.css. React and
-// @get-bb/plugin-sdk/app are provided by the BB app at load time (never bundled),
-// so this file must be loaded by BB, not imported directly.
+// One app overlay watches bb's rendered messages. It never changes how a
+// message is written or parsed: it reads the links bb already rendered and
 //
-// The components under components/ui/ are YOURS: vendored source (shadcn
-// model), edit freely. Add more from the BB registry with
-// `npx shadcn add @bb/<name>` (see components.json) — dropdowns, tables,
-// the full shadcn set, version-matched to this BB install. Run
-// `npm install` once before `bb plugin build`.
-import { useCallback, useEffect, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+//  - puts an inline preview card under a link that stands on its own line,
+//  - shows the same card on hover for a link inside running text,
+//  - on touch screens (no hover), lists compact cards under the message for
+//    the links in its running text, so a tap still just opens the link.
+//
+// Cards are React portals into small <div data-bb-unfurl> slots this overlay
+// inserts beside bb's nodes; it never moves or edits bb's own elements.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { definePluginApp, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
-import type { rpcContract, Todo } from "./server";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Icon } from "@/components/ui/icon";
-import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import type { Preview, UnfurlConfig } from "./contract";
+import type { rpcContract } from "./server";
+import { CardFrame, CardSkeleton, CompactCard, PreviewCard } from "@/components/preview-card";
+import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
+import { compilePatterns, checkUrl } from "@/lib/url-policy";
+import { MESSAGE_ROOT_SELECTOR, MARKDOWN_SELECTOR, OWN_ATTRIBUTE, scanMessage, type Classify, type MessageLink } from "@/lib/dom-links";
+import { PreviewStore } from "@/lib/preview-store";
+import { usePortalScopeProps } from "@/lib/portal-scope";
 
-/** The todo list, kept current by the server's "todos-changed" signal. */
-function useTodos() {
+declare const __BB_PLUGIN_ID__: string | undefined;
+const PLUGIN_ID = typeof __BB_PLUGIN_ID__ === "string" ? __BB_PLUGIN_ID__ : "unfurl";
+
+/** Touch screens: no hover to rely on. Media features, never the user agent. */
+const TOUCH_QUERY = "(hover: none), (pointer: coarse)";
+/** A message must sit still this long before its links are read (streaming replies change). */
+const SETTLE_MS = 450;
+const HOVER_OPEN_MS = 380;
+const HOVER_CLOSE_MS = 220;
+const HOVER_WIDTH = 400;
+
+// ---------------------------------------------------------------------------
+// Shared state
+
+let store: PreviewStore | null = null;
+
+function usePreviewStore(): PreviewStore {
   const rpc = useRpc<typeof rpcContract>();
-  const [todos, setTodos] = useState<Todo[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const report = useCallback((cause: unknown) => {
-    setError(cause instanceof Error ? cause.message : String(cause));
-  }, []);
-  const refetch = useCallback(() => {
-    rpc.call("todos_list").then((result) => {
-      setTodos(result.todos);
-      setError(null);
-    }, report);
-  }, [rpc, report]);
+  if (store === null) store = new PreviewStore((url) => rpc.call("unfurl", { url }));
+  return store;
+}
+
+function usePreview(key: string, url: string, active: boolean) {
+  const previews = usePreviewStore();
+  const subscribe = useCallback((notify: () => void) => previews.subscribe(key, notify), [previews, key]);
+  const result = useSyncExternalStore(subscribe, () => previews.peek(key));
   useEffect(() => {
-    refetch();
-  }, [refetch]);
-  // server.ts publishes after every write — from this page, another window,
-  // or `bb unfurl add` run by an agent — so the list never goes stale.
-  useRealtime("todos-changed", refetch);
-  return { rpc, todos, error, report, refetch };
+    if (active) previews.request(key, url);
+  }, [active, previews, key, url]);
+  return result;
 }
 
-function TodoRow({
-  todo,
-  onToggle,
-  onRemove,
-}: {
-  todo: Todo;
-  onToggle: (done: boolean) => void;
-  onRemove: () => void;
-}) {
-  return (
-    <li className="flex items-center gap-3 py-2.5 text-sm">
-      <Checkbox
-        checked={todo.done}
-        onCheckedChange={(checked) => onToggle(checked === true)}
-        aria-label={`Mark "${todo.title}" ${todo.done ? "not done" : "done"}`}
-      />
-      <span
-        className={cn(
-          "min-w-0 flex-1 truncate",
-          todo.done && "text-muted-foreground line-through",
-        )}
-      >
-        {todo.title}
-      </span>
-      <span className="hidden font-mono text-xs text-muted-foreground sm:inline">
-        {todo.id}
-      </span>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="size-7 text-muted-foreground hover:text-foreground"
-        aria-label={`Remove "${todo.title}"`}
-        onClick={onRemove}
-      >
-        <Icon name="Trash2" className="size-4" />
-      </Button>
-    </li>
-  );
+function useConfig(): UnfurlConfig | null {
+  const rpc = useRpc<typeof rpcContract>();
+  const [config, setConfig] = useState<UnfurlConfig | null>(null);
+  const load = useCallback(() => {
+    rpc.call("config").then(setConfig, () => {
+      /* No config, no cards: the plain links stay. */
+    });
+  }, [rpc]);
+  useEffect(load, [load]);
+  useRealtime("config", load);
+  return config;
 }
 
-/** The dashed box BB's own list pages use for loading and empty states. */
-function EmptyState({ children }: { children: ReactNode }) {
-  return (
-    <div
-      role="status"
-      className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground"
-    >
-      {children}
-    </div>
-  );
-}
-
-// Tailwind classes compile against the host theme's live CSS variables —
-// derive colors from the theme tokens, never hardcoded grays. The frame
-// (scrolling page, centered column) matches BB's own nav-panel pages.
-function TodosPage() {
-  const { rpc, todos, error, report, refetch } = useTodos();
-  const [title, setTitle] = useState("");
-  const [pending, setPending] = useState(false);
-  const add = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const next = title.trim();
-    if (next === "" || pending) return;
-    setPending(true);
-    try {
-      await rpc.call("todos_add", { title: next });
-      setTitle("");
-      refetch();
-    } catch (cause) {
-      report(cause);
-    } finally {
-      setPending(false);
-    }
+function makeClassifier(config: UnfurlConfig): Classify {
+  const skip = compilePatterns(config.skip);
+  const claimed = compilePatterns(config.claimed);
+  const appOrigin = typeof window === "undefined" ? null : window.location.origin;
+  return (href) => {
+    const verdict = checkUrl(href, { appOrigin, skip });
+    if (!verdict.ok) return { ok: false };
+    return { ok: true, url: verdict.url, key: verdict.key, claimed: claimed.some((pattern) => pattern.test(verdict.url)) };
   };
-  const doneCount = todos?.filter((todo) => todo.done).length ?? 0;
+}
+
+/** Visible (or about to scroll into view): only then is a preview fetched. */
+function useInView(target: Element | null): boolean {
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (seen || target === null) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setSeen(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setSeen(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "0px 0px 240px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [seen, target]);
+  return seen;
+}
+
+// ---------------------------------------------------------------------------
+// Cards in the message flow
+
+function StandaloneSlot({ link }: { link: MessageLink }) {
+  const visible = useInView(link.anchor);
+  const result = usePreview(link.key, link.href, visible);
+  if (result === null || !result.ok) return null;
   return (
-    <div className="h-full min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto box-border w-full max-w-3xl px-4 pb-4 pt-3 md:px-5 md:pt-4">
-        <p className="text-sm text-muted-foreground">
-          Agents keep this list with <code>bb unfurl</code>; the skill in{" "}
-          <code>skills/example-todos</code> tells them how.
-        </p>
-        <form onSubmit={add} className="mt-4 flex items-center gap-2">
-          <Input
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder="What needs doing?"
-            aria-label="New todo"
-          />
-          <Button type="submit" disabled={pending || title.trim() === ""}>
-            <Icon name="Plus" className="size-4" />
-            Add
-          </Button>
-        </form>
-        {error === null ? null : (
-          <p role="alert" className="mt-3 text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <div className="mt-4">
-          {todos === null ? (
-            <EmptyState>Loading todos…</EmptyState>
-          ) : todos.length === 0 ? (
-            <EmptyState>
-              Nothing to do. Add one above, or run{" "}
-              <code>bb unfurl add "Ship it"</code>.
-            </EmptyState>
-          ) : (
-            <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card px-4">
-              {todos.map((todo) => (
-                <TodoRow
-                  key={todo.id}
-                  todo={todo}
-                  onToggle={(done) => {
-                    rpc
-                      .call("todos_set_done", { id: todo.id, done })
-                      .then(refetch, report);
-                  }}
-                  onRemove={() => {
-                    rpc
-                      .call("todos_remove", { id: todo.id })
-                      .then(refetch, report);
-                  }}
-                />
-              ))}
-            </ul>
-          )}
-        </div>
-        {todos !== null && todos.length > 0 ? (
-          <p className="mt-2 text-xs text-muted-foreground">
-            {doneCount} of {todos.length} done
-          </p>
-        ) : null}
+    <CardFrame>
+      <div className="mb-2 mt-1">
+        <PreviewCard preview={result.preview} href={link.anchor.href} />
       </div>
+    </CardFrame>
+  );
+}
+
+function CompactItem({ link, visible }: { link: MessageLink; visible: boolean }) {
+  const result = usePreview(link.key, link.href, visible);
+  if (result === null || !result.ok) return null;
+  return <CompactCard preview={result.preview} href={link.anchor.href} />;
+}
+
+function CompactSlot({ links, root }: { links: MessageLink[]; root: Element }) {
+  const visible = useInView(root);
+  return (
+    <div className="mt-2 flex max-w-[520px] flex-col gap-1.5 empty:hidden">
+      {links.map((link) => (
+        <CompactItem key={link.key} link={link} visible={visible} />
+      ))}
     </div>
   );
 }
 
-// The default export must be definePluginApp(...); BB interprets it after
-// loading the bundle. navPanel adds a page to the left sidebar; register
-// other UI under app.slots and composer actions, plus-menu rows, banners, or
-// rich-text rules with app.composer.customize(...) (see the bb guide's
-// plugins chapter).
-export default definePluginApp((app) => {
-  app.slots.navPanel({
-    id: "example-todos",
-    title: "Example todos",
-    icon: "ListTodo",
-    // Routed at /plugins/unfurl/example-todos; the component receives the
-    // remainder as `subPath` for deep links within the page.
-    path: "example-todos",
-    component: TodosPage,
+interface Slot {
+  id: string;
+  element: HTMLElement;
+  kind: "card" | "strip";
+  links: MessageLink[];
+  root: Element;
+}
+
+function createSlot(kind: Slot["kind"], key: string): HTMLElement {
+  const element = document.createElement("div");
+  element.setAttribute(OWN_ATTRIBUTE, kind);
+  element.setAttribute("data-bb-unfurl-key", key);
+  element.setAttribute("data-bb-plugin-root", "");
+  element.setAttribute("data-bb-plugin", PLUGIN_ID);
+  element.setAttribute("contenteditable", "false");
+  return element;
+}
+
+/** Keeps the slots of one message root in place; returns them. */
+function placeSlots(root: Element, standalone: MessageLink[], compact: MessageLink[], touch: boolean): Slot[] {
+  const existing = new Map<string, HTMLElement>();
+  for (const element of Array.from(root.querySelectorAll<HTMLElement>(`[${OWN_ATTRIBUTE}]`))) {
+    existing.set(`${element.getAttribute(OWN_ATTRIBUTE)}:${element.getAttribute("data-bb-unfurl-key")}`, element);
+  }
+  const slots: Slot[] = [];
+  const keep = new Set<HTMLElement>();
+  let previous: { block: HTMLElement; after: HTMLElement } | null = null;
+  for (const link of standalone) {
+    const block = link.block!;
+    const id = `card:${link.key}`;
+    const element = existing.get(id) ?? createSlot("card", link.key);
+    // After the paragraph, or after the previous card of the same paragraph.
+    const after: HTMLElement = previous !== null && previous.block === block ? previous.after : block;
+    if (after.nextSibling !== element) after.after(element);
+    previous = { block, after: element };
+    keep.add(element);
+    slots.push({ id: `${id}@${blockId(block)}`, element, kind: "card", links: [link], root });
+  }
+  if (touch && compact.length > 0) {
+    const key = "strip";
+    const element = existing.get(`strip:${key}`) ?? createSlot("strip", key);
+    if (root.lastChild !== element) root.append(element);
+    keep.add(element);
+    slots.push({ id: `strip@${blockId(root)}`, element, kind: "strip", links: compact, root });
+  }
+  for (const element of existing.values()) if (!keep.has(element)) element.remove();
+  return slots;
+}
+
+const ids = new WeakMap<Element, string>();
+let nextId = 0;
+function blockId(element: Element): string {
+  let id = ids.get(element);
+  if (id === undefined) {
+    id = String(nextId++);
+    ids.set(element, id);
+  }
+  return id;
+}
+
+/** What a message's own content looks like; our slots excluded, so rendering a card does not count as a change. */
+function signature(root: Element): string {
+  let text = 0;
+  let hrefs = "";
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      node instanceof Element && node.hasAttribute(OWN_ATTRIBUTE) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
   });
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    if (node.nodeType === 3) text += node.textContent?.length ?? 0;
+    else if (node instanceof HTMLAnchorElement) hrefs += `${node.getAttribute("href")}|`;
+  }
+  return `${text}:${hrefs}`;
+}
+
+function MessageCards({ config, touch }: { config: UnfurlConfig; touch: boolean }) {
+  const classify = useMemo(() => makeClassifier(config), [config]);
+  const [slots, setSlots] = useState<Slot[]>([]);
+  const carded = useRef(new WeakSet<HTMLAnchorElement>());
+
+  useEffect(() => {
+    const standaloneOn = config.standalone && config.maxStandalone > 0;
+    const stripOn = touch && config.touchCards && config.maxCompact > 0;
+    const perRoot = new Map<Element, Slot[]>();
+    const pending = new Map<Element, { sig: string; timer: number }>();
+    let frame = 0;
+
+    const publish = () => {
+      const all: Slot[] = [];
+      for (const [root, rootSlots] of perRoot) {
+        if (!root.isConnected) perRoot.delete(root);
+        else all.push(...rootSlots.filter((slot) => slot.element.isConnected));
+      }
+      setSlots(all);
+    };
+
+    const scan = (root: Element) => {
+      if (!root.isConnected) {
+        perRoot.delete(root);
+        return;
+      }
+      const result = scanMessage(root, classify, {
+        maxStandalone: standaloneOn ? config.maxStandalone : 0,
+        maxCompact: stripOn ? config.maxCompact : 0,
+      });
+      for (const link of result.standalone) carded.current.add(link.anchor);
+      const placed = placeSlots(root, result.standalone, stripOn ? result.compact : [], stripOn);
+      perRoot.set(root, placed);
+    };
+
+    const signatures = new WeakMap<Element, string>();
+
+    /** Scan `root` once it has sat still: right away the first time, after SETTLE_MS while it changes. */
+    const settle = (root: Element) => {
+      const sig = signature(root);
+      const waiting = pending.get(root);
+      if (waiting !== undefined && waiting.sig === sig) return;
+      const placed = perRoot.get(root);
+      if (waiting === undefined && signatures.get(root) === sig && placed?.every((slot) => slot.element.isConnected)) return;
+      if (waiting !== undefined) window.clearTimeout(waiting.timer);
+      const first = !signatures.has(root);
+      const timer = window.setTimeout(() => {
+        pending.delete(root);
+        if (!root.isConnected) return;
+        const now = signature(root);
+        if (now !== sig) {
+          settle(root);
+          return;
+        }
+        signatures.set(root, sig);
+        scan(root);
+        publish();
+      }, first && waiting === undefined ? 120 : SETTLE_MS);
+      pending.set(root, { sig, timer });
+    };
+
+    const sweep = () => {
+      frame = 0;
+      for (const root of Array.from(document.querySelectorAll(MESSAGE_ROOT_SELECTOR))) settle(root);
+      let dropped = false;
+      for (const root of perRoot.keys()) {
+        if (!root.isConnected) {
+          perRoot.delete(root);
+          dropped = true;
+        }
+      }
+      if (dropped) publish();
+    };
+
+    const observer = new MutationObserver((mutations) => {
+      // Ignore our own slots rendering.
+      const foreign = mutations.some((mutation) => {
+        const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
+        if (target?.closest(`[${OWN_ATTRIBUTE}]`)) return false;
+        if (mutation.type === "attributes") return false;
+        for (const node of Array.from(mutation.addedNodes)) if (!(node instanceof Element && node.hasAttribute(OWN_ATTRIBUTE))) return true;
+        for (const node of Array.from(mutation.removedNodes)) if (!(node instanceof Element && node.hasAttribute(OWN_ATTRIBUTE))) return true;
+        return mutation.type === "characterData";
+      });
+      if (foreign && frame === 0) frame = window.requestAnimationFrame(sweep);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    sweep();
+
+    return () => {
+      observer.disconnect();
+      if (frame !== 0) window.cancelAnimationFrame(frame);
+      for (const { timer } of pending.values()) window.clearTimeout(timer);
+      for (const element of Array.from(document.querySelectorAll(`[${OWN_ATTRIBUTE}]`))) element.remove();
+      setSlots([]);
+    };
+  }, [classify, config, touch]);
+
+  return (
+    <>
+      {slots.map((slot) =>
+        createPortal(
+          slot.kind === "card" ? <StandaloneSlot link={slot.links[0]!} /> : <CompactSlot links={slot.links} root={slot.root} />,
+          slot.element,
+          slot.id,
+        ),
+      )}
+      <HoverCards config={config} classify={classify} enabled={config.hover && !touch} carded={carded.current} />
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Hovercards for links in running text
+
+interface Hovered {
+  anchor: HTMLAnchorElement;
+  key: string;
+  url: string;
+}
+
+function place(anchor: DOMRect, card: { width: number; height: number }) {
+  const margin = 8;
+  const gap = 6;
+  const left = Math.min(Math.max(margin, anchor.left), Math.max(margin, window.innerWidth - card.width - margin));
+  const below = anchor.bottom + gap;
+  const above = anchor.top - gap - card.height;
+  const top = below + card.height + margin <= window.innerHeight || above < margin ? below : above;
+  return { left, top };
+}
+
+function HoverBody({ target }: { target: Hovered }) {
+  const result = usePreview(target.key, target.url, true);
+  if (result === null) {
+    let label = target.url;
+    try {
+      label = new URL(target.url).hostname.replace(/^www\./, "");
+    } catch {
+      /* keep the URL */
+    }
+    return <CardSkeleton label={label} />;
+  }
+  if (!result.ok) return null;
+  return <PreviewCard preview={result.preview} href={target.anchor.href} />;
+}
+
+function HoverCards({
+  classify,
+  enabled,
+  carded,
+}: {
+  config: UnfurlConfig;
+  classify: Classify;
+  enabled: boolean;
+  carded: WeakSet<HTMLAnchorElement>;
+}) {
+  const portalScope = usePortalScopeProps();
+  const [hovered, setHovered] = useState<Hovered | null>(null);
+  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const [, bump] = useState(0);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const hoveredRef = useRef<Hovered | null>(null);
+  const openTimer = useRef<number | undefined>(undefined);
+  const closeTimer = useRef<number | undefined>(undefined);
+  const previews = usePreviewStore();
+
+  const show = useCallback((next: Hovered | null) => {
+    hoveredRef.current = next;
+    setHovered(next);
+    if (next === null) setPosition(null);
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const target = (node: EventTarget | null): Hovered | null => {
+      if (!(node instanceof Element)) return null;
+      const anchor = node.closest("a[href]");
+      if (!(anchor instanceof HTMLAnchorElement)) return null;
+      if (anchor.closest(`[${OWN_ATTRIBUTE}]`) || cardRef.current?.contains(anchor)) return null;
+      if (anchor.closest(MARKDOWN_SELECTOR) === null || anchor.closest("pre, code") !== null) return null;
+      if (anchor.querySelector("img, video, picture") !== null) return null;
+      if (carded.has(anchor)) return null;
+      if (!/^https?:\/\//i.test(anchor.getAttribute("href") ?? "")) return null;
+      const verdict = classify(anchor.href);
+      if (!verdict.ok || verdict.claimed) return null;
+      // Known to have no card: no hovercard either.
+      const known = previews.peek(verdict.key);
+      if (known !== null && !known.ok) return null;
+      return { anchor, key: verdict.key, url: verdict.url };
+    };
+    const cancelOpen = () => window.clearTimeout(openTimer.current);
+    const cancelClose = () => window.clearTimeout(closeTimer.current);
+    const scheduleClose = () => {
+      cancelClose();
+      closeTimer.current = window.setTimeout(() => show(null), HOVER_CLOSE_MS);
+    };
+    const onOver = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      if (cardRef.current?.contains(event.target as Node)) {
+        cancelClose();
+        return;
+      }
+      const next = target(event.target);
+      if (next === null) return;
+      cancelClose();
+      if (hoveredRef.current?.anchor === next.anchor) return;
+      cancelOpen();
+      // Prefetch while the pointer rests, so the card usually opens complete.
+      previews.request(next.key, next.url);
+      openTimer.current = window.setTimeout(() => show(next), hoveredRef.current === null ? HOVER_OPEN_MS : 120);
+    };
+    const onOut = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      const left = target(event.target);
+      const fromCard = cardRef.current?.contains(event.target as Node) ?? false;
+      if (left === null && !fromCard) return;
+      const to = event.relatedTarget;
+      if (to instanceof Node && (left?.anchor.contains(to) || cardRef.current?.contains(to))) return;
+      cancelOpen();
+      if (hoveredRef.current !== null) scheduleClose();
+    };
+    const dismiss = () => {
+      cancelOpen();
+      cancelClose();
+      if (hoveredRef.current !== null) show(null);
+    };
+    const onDown = (event: PointerEvent) => {
+      if (cardRef.current?.contains(event.target as Node)) return;
+      dismiss();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") dismiss();
+    };
+    const onScroll = (event: Event) => {
+      const open = hoveredRef.current;
+      if (open === null) return;
+      if (event.target instanceof Node && event.target !== document && !event.target.contains(open.anchor)) return;
+      bump((count) => count + 1);
+    };
+    document.addEventListener("pointerover", onOver, true);
+    document.addEventListener("pointerout", onOut, true);
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", dismiss);
+    window.addEventListener("blur", dismiss);
+    return () => {
+      cancelOpen();
+      cancelClose();
+      document.removeEventListener("pointerover", onOver, true);
+      document.removeEventListener("pointerout", onOut, true);
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", dismiss);
+      window.removeEventListener("blur", dismiss);
+      show(null);
+    };
+  }, [enabled, classify, carded, previews, show]);
+
+  // The hovered preview turned out to have no card: close.
+  const result = useSyncExternalStore(
+    useCallback((notify: () => void) => (hovered === null ? () => {} : previews.subscribe(hovered.key, notify)), [hovered, previews]),
+    () => (hovered === null ? null : previews.peek(hovered.key)),
+  );
+  useEffect(() => {
+    if (result !== null && !result.ok) show(null);
+  }, [result, show]);
+
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    if (hovered === null || card === null) return;
+    if (!hovered.anchor.isConnected) {
+      show(null);
+      return;
+    }
+    const rect = hovered.anchor.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+      show(null);
+      return;
+    }
+    const next = place(rect, { width: card.offsetWidth, height: card.offsetHeight });
+    setPosition((previous) => (previous !== null && previous.left === next.left && previous.top === next.top ? previous : next));
+  });
+
+  if (hovered === null) return null;
+  return createPortal(
+    <div
+      {...portalScope}
+      {...{ [OWN_ATTRIBUTE]: "hovercard" }}
+      ref={cardRef}
+      role="dialog"
+      aria-label="Link preview"
+      onPointerLeave={(event) => {
+        if (event.pointerType !== "touch") {
+          window.clearTimeout(closeTimer.current);
+          closeTimer.current = window.setTimeout(() => show(null), HOVER_CLOSE_MS);
+        }
+      }}
+      onPointerEnter={() => window.clearTimeout(closeTimer.current)}
+      style={{
+        position: "fixed",
+        left: position?.left ?? -9999,
+        top: position?.top ?? -9999,
+        width: HOVER_WIDTH,
+        maxWidth: "calc(100vw - 16px)",
+        zIndex: 2147482000,
+        visibility: position === null ? "hidden" : "visible",
+      }}
+      className="rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xl"
+    >
+      <HoverBody key={hovered.key} target={hovered} />
+    </div>,
+    document.body,
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function UnfurlOverlay() {
+  const config = useConfig();
+  const touch = useMediaQuery(TOUCH_QUERY);
+  if (config === null) return null;
+  return <MessageCards config={config} touch={touch} />;
+}
+
+export type { Preview };
+
+export default definePluginApp((app) => {
+  app.slots.experimental_appOverlay({ id: "unfurl", component: UnfurlOverlay });
 });

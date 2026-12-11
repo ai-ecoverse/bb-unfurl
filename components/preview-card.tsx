@@ -1,0 +1,168 @@
+// The preview cards, laid out like Slack's unfurls: a quiet bar on the left,
+// the site on top, the title as the link, a few lines of description, and the
+// image either full width (large cards) or as a thumbnail on the right.
+import { useState, type ReactNode } from "react";
+import { UrlLink } from "@get-bb/plugin-sdk/app";
+import type { Preview } from "../contract";
+import { Icon } from "@/components/ui/icon";
+import { cn } from "@/lib/utils";
+
+export function formatBytes(bytes: number | null): string | null {
+  if (bytes === null || !Number.isFinite(bytes)) return null;
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+}
+
+function formatDate(value: string | null): string | null {
+  if (value === null) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+function fileLabel(preview: Preview): string {
+  const type = preview.mediaType ?? "";
+  const name = type === "application/pdf" ? "PDF" : type.startsWith("image/") ? type.slice(6).toUpperCase().replace("SVG+XML", "SVG") : "File";
+  return [name, formatBytes(preview.fileSize)].filter(Boolean).join(" · ");
+}
+
+/** An <img> that removes itself when it fails to load, so a broken image never shows. */
+function SafeImage({ src, alt, className, style }: { src: string; alt: string; className?: string; style?: React.CSSProperties }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+      referrerPolicy="no-referrer"
+      className={className}
+      style={style}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+function SiteLine({ preview, className }: { preview: Preview; className?: string }) {
+  const site = preview.siteName && preview.siteName.toLowerCase() !== preview.domain ? preview.siteName : null;
+  return (
+    <div className={cn("flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground", className)}>
+      {preview.favicon !== null ? (
+        <SafeImage src={preview.favicon} alt="" className="size-4 shrink-0 rounded-[3px] object-contain" />
+      ) : (
+        <Icon name="Globe" className="size-3.5 shrink-0" />
+      )}
+      {site !== null ? <span className="truncate font-medium text-foreground/80">{site}</span> : null}
+      {site !== null ? <span aria-hidden="true">·</span> : null}
+      <span className="truncate">{preview.domain}</span>
+    </div>
+  );
+}
+
+function Footer({ preview }: { preview: Preview }) {
+  const parts = [
+    preview.author,
+    formatDate(preview.publishedAt),
+    preview.detail,
+    preview.kind === "file" || preview.kind === "image" ? fileLabel(preview) : null,
+  ].filter((part): part is string => typeof part === "string" && part !== "");
+  if (parts.length === 0) return null;
+  return <div className="truncate text-xs text-muted-foreground">{parts.join(" · ")}</div>;
+}
+
+/** The full card: inline under a standalone link, and in the hovercard. */
+export function PreviewCard({ preview, href, className }: { preview: Preview; href: string; className?: string }) {
+  const image = preview.image;
+  const large = image !== null && preview.largeImage;
+  const ratio = image !== null && image.width !== null && image.height !== null ? image.width / image.height : null;
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 max-w-full gap-3 border-l-[3px] border-border py-0.5 pl-3 text-left not-italic",
+        className,
+      )}
+    >
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <SiteLine preview={preview} />
+        <UrlLink
+          href={href}
+          className="line-clamp-2 text-sm font-semibold leading-snug text-foreground no-underline [overflow-wrap:anywhere] hover:underline"
+          title={preview.title}
+        >
+          {preview.kind === "file" ? <Icon name="FileText" className="mr-1 inline size-3.5 align-[-2px]" /> : null}
+          {preview.title}
+        </UrlLink>
+        {preview.description !== null ? (
+          <p className="m-0 line-clamp-3 text-[13px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
+            {preview.description}
+          </p>
+        ) : null}
+        {large ? (
+          <UrlLink href={href} tabIndex={-1} aria-hidden="true" className="mt-1 block w-fit max-w-full">
+            <SafeImage
+              src={image.src}
+              alt={image.alt ?? ""}
+              className="block max-h-72 w-auto max-w-full rounded-md border border-border/60 bg-muted object-cover"
+              style={ratio !== null ? { aspectRatio: String(ratio), width: Math.min(360, image.width ?? 360) } : { maxWidth: 360 }}
+            />
+          </UrlLink>
+        ) : null}
+        <Footer preview={preview} />
+      </div>
+      {image !== null && !large ? (
+        <UrlLink href={href} tabIndex={-1} aria-hidden="true" className="shrink-0 self-start">
+          <SafeImage
+            src={image.src}
+            alt={image.alt ?? ""}
+            className="size-16 rounded-md border border-border/60 bg-muted object-cover sm:size-20"
+          />
+        </UrlLink>
+      ) : null}
+    </div>
+  );
+}
+
+/** One row in the touch-screen list under a message. The whole row is the link. */
+export function CompactCard({ preview, href }: { preview: Preview; href: string }) {
+  const image = preview.image;
+  return (
+    <UrlLink
+      href={href}
+      className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border bg-card px-2.5 py-2 text-left no-underline transition-colors active:bg-muted"
+    >
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="line-clamp-2 text-[13px] font-medium leading-snug text-foreground [overflow-wrap:anywhere]">
+          {preview.title}
+        </span>
+        <SiteLine preview={preview} className="text-[11px]" />
+      </div>
+      {image !== null ? (
+        <SafeImage src={image.src} alt="" className="size-11 shrink-0 rounded-md border border-border/60 bg-muted object-cover" />
+      ) : null}
+    </UrlLink>
+  );
+}
+
+export function CardSkeleton({ label }: { label: string }) {
+  return (
+    <div className="flex flex-col gap-2 border-l-[3px] border-border py-0.5 pl-3" role="status" aria-label="Loading preview">
+      <div className="truncate text-xs text-muted-foreground">{label}</div>
+      <div className="h-3.5 w-4/5 animate-pulse rounded bg-muted" />
+      <div className="h-3 w-full animate-pulse rounded bg-muted" />
+      <div className="h-3 w-2/3 animate-pulse rounded bg-muted" />
+    </div>
+  );
+}
+
+export function CardFrame({ children }: { children: ReactNode }) {
+  return <div className="w-full max-w-[520px]">{children}</div>;
+}
