@@ -30,7 +30,7 @@ special syntax, no setup.
 ## Install
 
 ```sh
-bb plugin install git:https://github.com/ai-ecoverse/bb-unfurl.git@^0.1.0
+bb plugin install git:https://github.com/ai-ecoverse/bb-unfurl.git@^0.2.0
 ```
 
 or find **Unfurl** in the bb plugin store.
@@ -109,17 +109,27 @@ and calls its RPC. When bb's own **GitHub** plugin (`bb plugin install
 github`) is running, Unfurl asks it for each pull request card's state:
 
 - cards show **Open**, **Merged** or **Closed**;
-- merged and closed pull requests get no Merge/Close buttons.
+- merged and closed pull requests get no Merge/Close buttons;
+- when a bb thread works on the pull request, the card has a pill with that
+  thread's title that jumps to it. A Merge or Close click still goes to the
+  thread you are looking at; the pill is how you get to the one that owns
+  the PR.
 
 The state comes from the GitHub plugin's synced list of pull requests for
 your projects' repositories, read locally, so a thread full of PR cards
 costs no GitHub requests. A PR it does not sync is looked up once through
 its `gh` login. Open PRs are re-read after a minute, and right after a quick
-action. Without the GitHub plugin, or when a lookup fails, cards look and
+action.
+
+The owning thread comes from bb's **GitHub PR Status** plugin (the pull
+request of each thread's worktree branch) and from the threads the GitHub
+plugin started for a PR. Unarchived threads only. That index is rebuilt in
+the background at most every five minutes; the first build after bb starts
+can take half a minute, and the pills appear when it is done. Without the GitHub plugin, or when a lookup fails, cards look and
 work as before. The GitHub plugin's methods are not a published API yet, so
 this degrades quietly if they change. Turn it off with `githubState`.
 
-![Pull request state](docs/screenshots/pr-state.png)
+![Pull request state and the owning thread](docs/screenshots/pr-thread-jump.png)
 
 ### Coexisting with Link Hovercards
 
@@ -158,7 +168,7 @@ The server does all fetching, because of CORS, bb connect and phones:
   Redirects are followed by hand (at most 5), each hop checked again.
   8-second deadline, 1.5 MB HTML cap after decompression (reading stops at
   `</head>`), 5 MB image cap. No cookies; the User-Agent is
-  `Mozilla/5.0 (compatible; bb-unfurl/0.1; +https://github.com/ai-ecoverse/bb-unfurl)`.
+  `Mozilla/5.0 (compatible; bb-unfurl/0.2; +https://github.com/ai-ecoverse/bb-unfurl)`.
 - **Images** never hot-link. The card loads them from the plugin's own route
   (`/api/v1/plugins/unfurl/http/img?u=…&s=…`), which only serves URLs the
   server signed (HMAC), fetches them through the same guard, checks the
@@ -185,7 +195,7 @@ The server does all fetching, because of CORS, bb connect and phones:
 | `maxCompact` | 4 | Compact cards per message |
 | `skipPatterns` | empty | One per line: a host (`*.corp.example.com`), a URL prefix without the scheme (`github.com/*/pull/*`), or `/regex/` |
 | `prActions` | on | Merge and Close buttons on pull request cards |
-| `githubState` | on | Pull request state from bb's GitHub plugin, when it runs |
+| `githubState` | on | Pull request state and owning threads from bb's GitHub plugins, when they run |
 | `respectOtherPlugins` | on | Leave GitHub/Linear hover to Link Hovercards while it runs |
 | `cacheHours` | 24 | How long a preview is kept |
 

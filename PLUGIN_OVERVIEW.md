@@ -16,8 +16,9 @@ type differently.
 - **Merge and Close buttons on pull request cards.** A click tells the
   thread's agent what you clicked, and the agent does the work. Each button
   asks for a second click to confirm. With bb's GitHub plugin installed,
-  the card also shows whether the PR is open, merged or closed, and merged
-  or closed PRs get no buttons.
+  the card also shows whether the PR is open, merged or closed, merged or
+  closed PRs get no buttons, and a pill jumps to the bb thread working on
+  the PR.
 - Cards for YouTube, Vimeo, Reddit, Spotify and TikTok through oEmbed, X
   posts, npm packages through the registry, and file cards for PDFs and
   images.

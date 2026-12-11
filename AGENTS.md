@@ -25,6 +25,7 @@ Marketplace: self-service listing via the `bb-plugin` topic and `vX.Y.Z` tags. N
 | `lib/cache.ts` | SQLite tables `previews` and `images` (append-only `MIGRATIONS`). |
 | `lib/actions.ts`, `components/pr-actions.tsx` | Merge/Close quick actions: PR URL parsing, the message the agent gets, the two-click button. The server's `prAction` RPC builds the text and calls `bb.sdk.threads.send` (`queue-if-active`). |
 | `lib/github-state.ts` | PR state from bb's GitHub plugin over `bb.sdk.plugins.callRpc` (`listItems` first, `getPull` fallback). Optional: every failure is "unknown". |
+| `lib/pr-threads.ts` | PR → thread index from `bb--github-pr-status` (`pullRequests` by environment) and `github` (`listLinks`); background rebuild every 5 min. |
 | `lib/preview-store.ts` | Per-window client cache with a 4-request concurrency cap. |
 | `docs/trace-analysis.md` | Why the defaults are what they are. |
 
