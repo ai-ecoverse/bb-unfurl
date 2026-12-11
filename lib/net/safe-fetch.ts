@@ -68,6 +68,8 @@ export interface SafeFetchOptions {
   resolve?: (hostname: string) => Promise<ResolvedAddress[]>;
   allowAddress?: (address: string) => boolean;
   allowedPorts?: ReadonlySet<number>;
+  /** Where to actually connect for a URL (tests: a local server). The URL keeps its meaning for redirects and results. */
+  transport?: (url: URL) => URL;
 }
 
 export interface SafeResponse {
@@ -265,7 +267,7 @@ export async function safeFetch(input: string, options: SafeFetchOptions): Promi
   }
   for (;;) {
     checkTarget(url, options);
-    const hop = await requestOnce(url, options, signal);
+    const hop = await requestOnce(options.transport?.(url) ?? url, options, signal);
     const location = hop.headers.location;
     if (REDIRECTS.has(hop.status) && typeof location === "string" && location !== "") {
       hop.response.destroy();

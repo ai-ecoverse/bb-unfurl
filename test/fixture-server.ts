@@ -22,9 +22,8 @@ export interface FixtureServer {
   route(hostAndPath: string, handler: Handler): void;
   /** Serve a fixture file at `host/path` with a content type. */
   file(hostAndPath: string, file: string, contentType: string, extra?: { gzip?: boolean; status?: number }): void;
-  /** Point https://host/x at this server: http://host:port/x. */
-  rewrite(url: string): string;
   net: {
+    transport: (url: URL) => URL;
     resolve: (hostname: string) => Promise<{ address: string; family: 4 | 6 }[]>;
     allowAddress: (address: string) => boolean;
     allowedPorts: ReadonlySet<number>;
@@ -68,13 +67,14 @@ export async function startFixtureServer(): Promise<FixtureServer> {
         response.end(body);
       });
     },
-    rewrite(url) {
-      const parsed = new URL(url);
-      parsed.protocol = "http:";
-      parsed.port = String(port);
-      return parsed.toString();
-    },
     net: {
+      // https://host/x is answered by http://host:<port>/x on this server.
+      transport: (url) => {
+        const local = new URL(url);
+        local.protocol = "http:";
+        local.port = String(port);
+        return local;
+      },
       resolve: async () => [{ address: "127.0.0.1", family: 4 }],
       allowAddress: () => true,
       allowedPorts: new Set([80, 443, port]),
