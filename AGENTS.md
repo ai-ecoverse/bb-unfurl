@@ -24,6 +24,7 @@ Marketplace: self-service listing via the `bb-plugin` topic and `vX.Y.Z` tags. N
 | `lib/image-proxy.ts` | HMAC-signed same-origin image route, image sniffing, inert headers. |
 | `lib/cache.ts` | SQLite tables `previews` and `images` (append-only `MIGRATIONS`). |
 | `lib/actions.ts`, `components/pr-actions.tsx` | Merge/Close quick actions: PR URL parsing, the message the agent gets, the two-click button. The server's `prAction` RPC builds the text and calls `bb.sdk.threads.send` (`queue-if-active`). |
+| `lib/github-state.ts` | PR state from bb's GitHub plugin over `bb.sdk.plugins.callRpc` (`listItems` first, `getPull` fallback). Optional: every failure is "unknown". |
 | `lib/preview-store.ts` | Per-window client cache with a 4-request concurrency cap. |
 | `docs/trace-analysis.md` | Why the defaults are what they are. |
 
@@ -33,6 +34,7 @@ Marketplace: self-service listing via the `bb-plugin` topic and `vX.Y.Z` tags. N
 - The server re-checks every URL with `checkUrl`; the browser's classification is not trusted.
 - Images reach the browser only through `ImageProxy.src()`; never return a third-party image URL to the app.
 - `MIGRATIONS` in `lib/cache.ts` is append-only.
+- Other plugins are optional runtime peers (no manifest dependency exists): check `runningPlugins()`, parse only the fields you read, and treat any error as "not there".
 - Quick actions never act on GitHub themselves. The server builds the message from a validated PR URL; the browser sends only `{ threadId, url, action }`.
 - The overlay never edits or moves bb's nodes. It only inserts and removes its own `[data-bb-unfurl]` elements, and every scan skips them.
 - Tests never touch the network: use `test/fixture-server.ts` (answers by Host header) and its `net` seams.

@@ -102,6 +102,25 @@ them off with the `prActions` setting.
 
 ![Pull request actions](docs/screenshots/pr-actions.png)
 
+### With bb's GitHub plugin
+
+bb has no declared plugin dependencies: a plugin finds another at runtime
+and calls its RPC. When bb's own **GitHub** plugin (`bb plugin install
+github`) is running, Unfurl asks it for each pull request card's state:
+
+- cards show **Open**, **Merged** or **Closed**;
+- merged and closed pull requests get no Merge/Close buttons.
+
+The state comes from the GitHub plugin's synced list of pull requests for
+your projects' repositories, read locally, so a thread full of PR cards
+costs no GitHub requests. A PR it does not sync is looked up once through
+its `gh` login. Open PRs are re-read after a minute, and right after a quick
+action. Without the GitHub plugin, or when a lookup fails, cards look and
+work as before. The GitHub plugin's methods are not a published API yet, so
+this degrades quietly if they change. Turn it off with `githubState`.
+
+![Pull request state](docs/screenshots/pr-state.png)
+
 ### Coexisting with Link Hovercards
 
 [Link Hovercards](https://github.com/bborn/bb-plugin-link-hovercards) shows
@@ -166,6 +185,7 @@ The server does all fetching, because of CORS, bb connect and phones:
 | `maxCompact` | 4 | Compact cards per message |
 | `skipPatterns` | empty | One per line: a host (`*.corp.example.com`), a URL prefix without the scheme (`github.com/*/pull/*`), or `/regex/` |
 | `prActions` | on | Merge and Close buttons on pull request cards |
+| `githubState` | on | Pull request state from bb's GitHub plugin, when it runs |
 | `respectOtherPlugins` | on | Leave GitHub/Linear hover to Link Hovercards while it runs |
 | `cacheHours` | 24 | How long a preview is kept |
 

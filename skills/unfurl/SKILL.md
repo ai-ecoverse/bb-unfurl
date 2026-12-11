@@ -38,7 +38,9 @@ Clicked **Merge** on the link preview for example-org/widget#1234: https://githu
 Treat it as the user asking you to merge (or close) that pull request, the
 same as if they had typed it. The user confirmed the click. Check what you
 normally check first (state, CI, review, merge queue) and say so when the PR
-is already merged or closed, or cannot be merged yet. The message names the
+is already merged or closed, or cannot be merged yet. (With bb's GitHub
+plugin installed, merged and closed PRs show no buttons, but the state can
+be up to a minute old.) The message names the
 PR exactly; never act on a different one.
 
 ## Commands
