@@ -30,8 +30,10 @@ special syntax, no setup.
 ## Install
 
 ```sh
-bb plugin install https://github.com/ai-ecoverse/bb-unfurl
+bb plugin install git:https://github.com/ai-ecoverse/bb-unfurl.git@^0.1.0
 ```
+
+or find **Unfurl** in the bb plugin store.
 
 or from a checkout: `npm install && bb plugin install .`
 
@@ -201,6 +203,14 @@ shapes, with every name, host and ID replaced by a placeholder.
   links stay plain.
 - Cards appear once their metadata arrives, so a message can grow a little
   after it first renders. Cached previews render at once.
+
+## More bb plugins from ai-ecoverse
+
+- [bb-preservere](https://github.com/ai-ecoverse/bb-preservere) switches a thread to the next model in your preference chain when a content filter stops it.
+- [bb-boat](https://github.com/ai-ecoverse/bb-boat) runs bb threads on boat.dev sandboxes (a machine provider).
+- [bb-auggie](https://github.com/ai-ecoverse/bb-auggie) adds Augment Code's Auggie CLI as a coding-agent provider.
+- [bb-droid](https://github.com/ai-ecoverse/bb-droid) adds Factory's droid CLI as a coding-agent provider.
+- [bb-gh-copilot](https://github.com/ai-ecoverse/bb-gh-copilot) adds GitHub Copilot CLI as a coding-agent provider.
 
 ## License
 
