@@ -1,225 +1,245 @@
-// bb-plugin-unfurl — a BB plugin backend entry.
+// bb-plugin-unfurl — backend entry.
 //
-// The default export is a factory that receives the plugin API. BB supplies
-// the tiny defineRpcContract runtime helper; the API type remains type-only.
-//
-// The example is a todo list. One store in bb.storage.kv serves three
-// surfaces: the Example todos page (app.tsx, over RPC), the `bb unfurl` CLI
-// command (below), and the skill in skills/example-todos/SKILL.md that tells
-// agents how to use that command. A write from any surface publishes a realtime signal so
-// every open page refetches.
-import { randomUUID } from "node:crypto";
-import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
+// The browser finds links in rendered messages (app.tsx) and asks this server
+// for previews over RPC. The server checks every URL against the same policy,
+// fetches the page with an SSRF guard, reads its OpenGraph / Twitter Card /
+// oEmbed metadata, caches the answer in the plugin's SQLite database, and
+// serves preview images from its own HTTP route so they load through bb
+// connect and on phones.
+import { randomBytes } from "node:crypto";
+import { PluginCliError, cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { rpcContract, type Preview, type UnfurlConfig } from "./contract.js";
+import { MIGRATIONS, UnfurlCache } from "./lib/cache.js";
+import { activeClaims } from "./lib/claims.js";
+import { ImageProxy } from "./lib/image-proxy.js";
+import { Unfurler, type NetSeams, type StoredPreview } from "./lib/unfurler.js";
+import { checkUrl, compilePatterns } from "./lib/url-policy.js";
 
-const todoSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  done: z.boolean(),
-  createdAt: z.string(),
-});
-export type Todo = z.infer<typeof todoSchema>;
+export { rpcContract };
 
-// Both schemas run at the wire boundary. Handler input/output are inferred
-// from the shared contract; app.tsx imports only its type.
-export const rpcContract = defineRpcContract({
-  todos_list: {
-    input: z.null(),
-    output: z.object({ todos: z.array(todoSchema) }),
-  },
-  todos_add: {
-    input: z.object({ title: z.string().trim().min(1).max(200) }),
-    output: todoSchema,
-  },
-  todos_set_done: {
-    input: z.object({ id: z.string(), done: z.boolean() }),
-    output: todoSchema,
-  },
-  todos_remove: {
-    input: z.object({ id: z.string() }),
-    output: z.object({ removed: z.boolean() }),
-  },
-});
+const HOUR = 60 * 60 * 1000;
+const IMAGE_CACHE_BYTES = 128 * 1024 * 1024;
+const PLUGIN_LIST_TTL = 60_000;
 
-/** Realtime channel app.tsx listens on; the payload is the todo count. */
-const TODOS_CHANGED = "todos-changed";
+/** Network seams; production passes none. Tests point every fetch at a local fixture server. */
+export interface PluginDeps {
+  net?: NetSeams;
+}
 
-export default async function plugin(bb: BbPluginApi) {
-  bb.log.info("loaded");
+export function createPlugin(deps: PluginDeps = {}) {
+  return (bb: BbPluginApi) => setup(bb, deps);
+}
 
-  // Declarative settings — rendered in BB's settings UI and editable with
-  // `bb plugin config unfurl`. Add `secret: true` for values like API keys.
-  // Settings are read once per load: reload the plugin after changing one.
+export default createPlugin();
+
+async function setup(bb: BbPluginApi, deps: PluginDeps) {
   const settings = bb.settings.define({
-    showDone: {
+    standalone: {
       type: "boolean",
-      label: "Show completed todos",
+      label: "Preview links that stand on their own line",
+      description: "Show a preview card under a paragraph that is only a link.",
       default: true,
     },
+    hover: {
+      type: "boolean",
+      label: "Preview links in running text on hover",
+      description: "Show the same card when the pointer rests on a link inside a sentence.",
+      default: true,
+    },
+    touchCards: {
+      type: "boolean",
+      label: "List link previews under messages on touch screens",
+      description: "Phones and tablets cannot hover, so links in running text get compact cards below the message.",
+      default: true,
+    },
+    maxStandalone: {
+      type: "number",
+      label: "Preview cards per message",
+      experimental_schema: z.number().int().min(0).max(10),
+      default: 3,
+    },
+    maxCompact: {
+      type: "number",
+      label: "Compact cards per message on touch screens",
+      experimental_schema: z.number().int().min(0).max(10),
+      default: 4,
+    },
+    skipPatterns: {
+      type: "string",
+      label: "Never unfurl",
+      description:
+        "One pattern per line: a host (`*.corp.example.com`), a URL prefix without the scheme (`github.com/*/pull/*`), or `/regex/`. Lines starting with # are ignored.",
+      experimental_multiline: true,
+      experimental_schema: z.string().max(20_000),
+      default: "",
+    },
+    respectOtherPlugins: {
+      type: "boolean",
+      label: "Leave hover to other link plugins",
+      description:
+        "When Link Hovercards is running, its GitHub and Linear links keep its hovercard and get no second one from Unfurl.",
+      default: true,
+    },
+    cacheHours: {
+      type: "number",
+      label: "Keep previews for (hours)",
+      experimental_schema: z.number().int().min(1).max(24 * 30),
+      default: 24,
+    },
   });
-  const { showDone } = await settings.get();
 
-  // Namespaced key-value storage in bb.db (JSON values, up to 256KB each).
-  // For bigger or relational data use bb.storage.database().
-  async function readTodos(): Promise<Todo[]> {
-    return (await bb.storage.kv.get<Todo[]>("todos")) ?? [];
+  const db = bb.storage.database();
+  bb.storage.migrate(db, MIGRATIONS);
+  const cache = new UnfurlCache<StoredPreview>(db);
+
+  let key = await bb.storage.kv.get<string>("image-key");
+  if (typeof key !== "string" || key.length < 32) {
+    key = randomBytes(32).toString("base64");
+    await bb.storage.kv.set("image-key", key);
   }
-  async function writeTodos(todos: Todo[]): Promise<void> {
-    await bb.storage.kv.set("todos", todos);
-    // Ephemeral broadcast to every connected client; nothing is persisted.
-    bb.realtime.publish(TODOS_CHANGED, { count: todos.length });
+  const images = new ImageProxy({
+    key: Buffer.from(key, "base64"),
+    routePath: `/api/v1/plugins/${bb.pluginId}/http/img`,
+    cache,
+    net: deps.net,
+  });
+
+  let current = await settings.get();
+  const makeUnfurler = (hours: number) =>
+    new Unfurler({
+      cache,
+      ttlMs: hours * HOUR,
+      net: deps.net,
+      log: (message) => bb.log.warn(message),
+    });
+  let unfurler = makeUnfurler(current.cacheHours);
+  let skip = compilePatterns(current.skipPatterns);
+  settings.onChange((next) => {
+    current = next;
+    skip = compilePatterns(next.skipPatterns);
+    unfurler = makeUnfurler(next.cacheHours);
+    bb.realtime.publish("config", {});
+  });
+
+  let running: { at: number; ids: string[] } | null = null;
+  async function runningPlugins(): Promise<string[]> {
+    if (running !== null && Date.now() - running.at < PLUGIN_LIST_TTL) return running.ids;
+    try {
+      const list = await bb.sdk.plugins.list();
+      const ids = list.plugins
+        .filter((entry) => entry.enabled && entry.status !== "disabled" && entry.status !== "error")
+        .map((entry) => entry.id);
+      running = { at: Date.now(), ids };
+      return ids;
+    } catch (error) {
+      bb.log.warn(`could not list plugins: ${error instanceof Error ? error.message : String(error)}`);
+      return running?.ids ?? [];
+    }
   }
 
-  async function listTodos(): Promise<Todo[]> {
-    const todos = await readTodos();
-    return showDone ? todos : todos.filter((todo) => !todo.done);
-  }
-  async function addTodo(title: string): Promise<Todo> {
-    const todo: Todo = {
-      id: randomUUID().slice(0, 8),
-      title,
-      done: false,
-      createdAt: new Date().toISOString(),
+  /** The preview the browser gets: images through the signed proxy route. */
+  function present(preview: StoredPreview): Preview {
+    return {
+      ...preview,
+      image: preview.image === null ? null : { ...preview.image, src: images.src(preview.image.src) },
+      favicon: preview.favicon === null ? null : images.src(preview.favicon),
     };
-    await writeTodos([...(await readTodos()), todo]);
-    return todo;
   }
-  async function setTodoDone(id: string, done: boolean): Promise<Todo | null> {
-    const todos = await readTodos();
-    const todo = todos.find((candidate) => candidate.id === id);
-    if (todo === undefined) return null;
-    todo.done = done;
-    await writeTodos(todos);
-    return todo;
-  }
-  async function removeTodo(id: string): Promise<boolean> {
-    const todos = await readTodos();
-    const remaining = todos.filter((todo) => todo.id !== id);
-    if (remaining.length === todos.length) return false;
-    await writeTodos(remaining);
-    return true;
+
+  async function config(): Promise<UnfurlConfig> {
+    const claims = current.respectOtherPlugins ? activeClaims(await runningPlugins()) : [];
+    return {
+      standalone: current.standalone,
+      hover: current.hover,
+      touchCards: current.touchCards,
+      maxStandalone: current.maxStandalone,
+      maxCompact: current.maxCompact,
+      skip: skip.map((pattern) => pattern.source),
+      claimed: claims.flatMap((claim) => claim.patterns),
+      claimedBy: claims.map((claim) => claim.name),
+    };
   }
 
   bb.rpc.register(rpcContract, {
-    todos_list: async () => ({ todos: await listTodos() }),
-    todos_add: ({ title }) => addTodo(title),
-    todos_set_done: async ({ id, done }) => {
-      const todo = await setTodoDone(id, done);
-      if (todo === null) throw new Error(`No todo with id ${id}`);
-      return todo;
+    async unfurl({ url }) {
+      const outcome = await unfurler.unfurl(url, { skip, allowedPorts: deps.net?.allowedPorts });
+      return outcome.ok ? { ok: true as const, preview: present(outcome.preview) } : outcome;
     },
-    todos_remove: async ({ id }) => ({ removed: await removeTodo(id) }),
+    config,
   });
 
-  // The `bb unfurl` command: what agents (and you) use from a shell. Parsing
-  // argv is plugin-owned; `commands` is metadata BB renders into help and
-  // the generated plugin-commands skill without running plugin code.
-  const usage = [
-    "Usage:",
-    "  bb unfurl list [--json]",
-    "  bb unfurl add <title> [--json]",
-    "  bb unfurl done <todo-id> [--json]",
-    "  bb unfurl undo <todo-id> [--json]",
-    "  bb unfurl remove <todo-id> [--json]",
-  ].join("\n");
-  function formatTodo(todo: Todo): string {
-    return `[${todo.done ? "x" : " "}] ${todo.id}  ${todo.title}`;
-  }
-  bb.cli.register({
-    name: "unfurl",
-    summary: "Manage the Unfurl plugin's example todo list",
-    commands: [
-      { name: "list", summary: "List todos", usage: "bb unfurl list [--json]" },
-      {
-        name: "add",
-        summary: "Add a todo",
-        usage: "bb unfurl add <title> [--json]",
-      },
-      {
-        name: "done",
-        summary: "Mark a todo done",
-        usage: "bb unfurl done <todo-id> [--json]",
-      },
-      {
-        name: "undo",
-        summary: "Mark a todo not done",
-        usage: "bb unfurl undo <todo-id> [--json]",
-      },
-      {
-        name: "remove",
-        summary: "Remove a todo",
-        usage: "bb unfurl remove <todo-id> [--json]",
-      },
-    ],
-    async run(argv) {
-      const json = argv.includes("--json");
-      const [command, ...args] = argv.filter((arg) => arg !== "--json");
-      const reply = (value: unknown, text: string) => ({
-        exitCode: 0,
-        stdout: json ? JSON.stringify(value) : text,
-      });
-      const notFound = (missingId: string) => ({
-        exitCode: 1,
-        stderr: `No todo with id ${missingId}. Run "bb unfurl list" to see ids.`,
-      });
-      const todoId = args[0];
-      switch (command) {
-        case undefined:
-        case "help":
-        case "--help":
-          return { exitCode: 0, stdout: usage };
-        case "list": {
-          const todos = await listTodos();
-          return reply(
-            todos,
-            todos.length === 0 ? "No todos." : todos.map(formatTodo).join("\n"),
-          );
-        }
-        case "add": {
-          const title = args.join(" ").trim();
-          if (title === "") break;
-          const todo = await addTodo(title);
-          return reply(todo, `Added ${formatTodo(todo)}`);
-        }
-        case "done":
-        case "undo": {
-          if (todoId === undefined || args.length !== 1) break;
-          const todo = await setTodoDone(todoId, command === "done");
-          if (todo === null) return notFound(todoId);
-          return reply(todo, formatTodo(todo));
-        }
-        case "remove": {
-          if (todoId === undefined || args.length !== 1) break;
-          if (!(await removeTodo(todoId))) return notFound(todoId);
-          return reply({ removed: true, id: todoId }, `Removed ${todoId}`);
-        }
-      }
-      return { exitCode: 1, stderr: usage };
-    },
+  bb.http.route("GET", "/img", (c) => images.respond(c.req.url));
+
+  bb.background.schedule("prune", "17 * * * *", async () => {
+    const removed = cache.prune(IMAGE_CACHE_BYTES);
+    if (removed.previews + removed.images > 0) {
+      bb.log.info(`pruned ${removed.previews} previews and ${removed.images} images`);
+    }
   });
 
-  // Cleanup on reload/disable/shutdown; hooks run LIFO. The sanctioned place
-  // to clear timers and close connections.
-  bb.onDispose(() => {
-    bb.log.info("disposed");
-  });
-
-  // Long-lived background work: starts after load, gets an AbortSignal on
-  // reload/disable/shutdown, and restarts with backoff if it crashes. Sleeps
-  // must wake on abort — a plain setTimeout sleeps through the stop window
-  // and the plugin reports "degraded (service did not stop)" on reload.
-  // bb.background.service("worker", {
-  //   async start(signal) {
-  //     while (!signal.aborted) {
-  //       await new Promise((resolve) => {
-  //         const timer = setTimeout(resolve, 60_000);
-  //         signal.addEventListener(
-  //           "abort",
-  //           () => { clearTimeout(timer); resolve(undefined); },
-  //           { once: true },
-  //         );
-  //       });
-  //     }
-  //   },
-  // });
+  bb.cli.register(
+    defineCli({
+      name: "unfurl",
+      summary: "Inspect link previews: what a URL unfurls to, and the preview cache.",
+      commands: {
+        preview: cliCommand({
+          summary: "Show the preview a URL gets in chat (fetches it unless cached).",
+          positionals: [{ name: "url", description: "An http(s) URL", required: true }],
+          options: {
+            json: { type: "boolean", description: "Print the preview as JSON" },
+          },
+          async run(input) {
+            const url = input.positionals.url;
+            const outcome = await unfurler.unfurl(url, { skip, allowedPorts: deps.net?.allowedPorts });
+            if (input.options.json) return { exitCode: outcome.ok ? 0 : 1, stdout: `${JSON.stringify(outcome, null, 2)}\n` };
+            if (!outcome.ok) {
+              throw new PluginCliError(`no preview for ${url}: ${outcome.reason}`, {
+                code: "no_preview",
+                hint: "The link stays a plain link. `bb unfurl check <url>` shows whether the URL policy skips it.",
+              });
+            }
+            const p = outcome.preview;
+            const lines = [
+              p.title,
+              p.description ?? "",
+              `${p.siteName ?? p.domain} · ${p.kind}${p.image ? " · image" : ""}${p.detail ? ` · ${p.detail}` : ""}`,
+              p.url,
+            ].filter((line) => line !== "");
+            return { exitCode: 0, stdout: `${lines.join("\n")}\n` };
+          },
+        }),
+        check: cliCommand({
+          summary: "Say whether a URL may unfurl, without fetching it.",
+          positionals: [{ name: "url", description: "An http(s) URL", required: true }],
+          async run(input) {
+            const verdict = checkUrl(input.positionals.url, { skip });
+            const claims = activeClaims(current.respectOtherPlugins ? await runningPlugins() : []);
+            const claimedBy = claims.find((claim) => compilePatterns(claim.patterns).some((pattern) => pattern.test(input.positionals.url)));
+            const text = verdict.ok
+              ? `unfurls${claimedBy ? ` (hover left to ${claimedBy.name})` : ""}: ${verdict.url}`
+              : `skipped: ${verdict.reason}`;
+            return { exitCode: 0, stdout: `${text}\n` };
+          },
+        }),
+        "cache stats": cliCommand({
+          summary: "Count cached previews, failures and images.",
+          async run() {
+            const stats = cache.stats();
+            return {
+              exitCode: 0,
+              stdout: `${stats.previews} previews (${stats.failures} without a card), ${stats.images} images, ${(stats.imageBytes / 1024 / 1024).toFixed(1)} MiB\n`,
+            };
+          },
+        }),
+        "cache clear": cliCommand({
+          summary: "Forget every cached preview and image; links refetch when next shown.",
+          async run() {
+            cache.clear();
+            return { exitCode: 0, stdout: "cleared\n" };
+          },
+        }),
+      },
+    }),
+  );
 }

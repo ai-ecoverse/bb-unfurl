@@ -1,0 +1,88 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { createPlugin } from "../server";
+import type { UnfurlConfig, UnfurlResult } from "../contract";
+import { site, startFixtureServer, type FixtureServer } from "./fixture-server";
+
+let server: FixtureServer;
+beforeAll(async () => {
+  server = await startFixtureServer();
+  server.file("blog.example-news.dev/2026/11/widget-2-4", "blog-article.html", "text/html");
+  server.file("blog.example-news.dev/images/widget-2-4-cover.jpg", "image.png", "image/png");
+  server.file("blog.example-news.dev/favicon-32.png", "image.png", "image/png");
+});
+afterAll(() => server.close());
+
+let dispose: (() => Promise<void>) | null = null;
+afterEach(async () => {
+  await dispose?.();
+  dispose = null;
+});
+
+async function host(settings: Record<string, string | number | boolean> = {}, running: string[] = []) {
+  const { bb, harness } = createFakePluginHost({
+    pluginId: "unfurl",
+    settings,
+    sdk: {
+      plugins: {
+        list: async () => ({ plugins: running.map((id) => ({ id, enabled: true, status: "running" })) }) as never,
+      },
+    },
+  });
+  await createPlugin({ net: server.net })(bb);
+  dispose = () => harness.lifecycle.dispose();
+  return harness;
+}
+
+describe("server", () => {
+  it("unfurls over RPC and serves the card's images from its own route", async () => {
+    const harness = await host();
+    const result = (await harness.behavior.callRpc("unfurl", { url: "https://blog.example-news.dev/2026/11/widget-2-4" })) as UnfurlResult;
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.preview.title).toBe("Widget 2.4: faster builds and a new CLI");
+    const src = result.preview.image!.src;
+    expect(src.startsWith("/api/v1/plugins/unfurl/http/img?u=")).toBe(true);
+    expect(result.preview.favicon!.startsWith("/api/v1/plugins/unfurl/http/img?u=")).toBe(true);
+    const response = (await harness.behavior.fetchHttp("GET", `/img${src.slice(src.indexOf("?"))}`)) as Response;
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(site("image.png"));
+  });
+
+  it("re-applies the URL policy to whatever the browser sends", async () => {
+    const harness = await host({ skipPatterns: "*.example-news.dev" });
+    for (const url of ["http://127.0.0.1:38886/", "file:///etc/passwd", "https://lars--5173.getbb.app/", "https://blog.example-news.dev/x"]) {
+      const result = (await harness.behavior.callRpc("unfurl", { url })) as UnfurlResult;
+      expect(result.ok, url).toBe(false);
+    }
+  });
+
+  it("reports settings and the links another running plugin claims", async () => {
+    const without = await host();
+    const plain = (await without.behavior.callRpc("config", null)) as UnfurlConfig;
+    expect(plain).toMatchObject({ standalone: true, hover: true, touchCards: true, maxStandalone: 3, maxCompact: 4, claimed: [], claimedBy: [] });
+    await dispose?.();
+    const withHovercards = await host({ maxCompact: 2 }, ["link-hovercards"]);
+    const config = (await withHovercards.behavior.callRpc("config", null)) as UnfurlConfig;
+    expect(config.maxCompact).toBe(2);
+    expect(config.claimedBy).toEqual(["Link Hovercards"]);
+    expect(config.claimed.length).toBeGreaterThan(0);
+    await dispose?.();
+    const off = await host({ respectOtherPlugins: false }, ["link-hovercards"]);
+    expect(((await off.behavior.callRpc("config", null)) as UnfurlConfig).claimed).toEqual([]);
+  });
+
+  it("has a CLI for checking and previewing links", async () => {
+    const harness = await host();
+    const check = await harness.behavior.runCli(["check", "http://localhost:3000/"]);
+    expect(check.stdout).toContain("skipped: private-host");
+    const preview = await harness.behavior.runCli(["preview", "https://blog.example-news.dev/2026/11/widget-2-4"]);
+    expect(preview.exitCode).toBe(0);
+    expect(preview.stdout).toContain("Widget 2.4: faster builds and a new CLI");
+    const stats = await harness.behavior.runCli(["cache", "stats"]);
+    expect(stats.stdout).toMatch(/1 previews/);
+    const cleared = await harness.behavior.runCli(["cache", "clear"]);
+    expect(cleared.stdout).toContain("cleared");
+  });
+});
