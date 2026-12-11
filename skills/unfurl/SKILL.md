@@ -14,8 +14,7 @@ a message changes, and there is no directive to emit.
   `<url>`, or `[text](url)` as the whole paragraph) gets the card under its
   paragraph. A link inside a sentence stays as it is; on desktop its card
   opens on hover. On touch screens, compact cards for links in running text
-  are listed under
-  the message (at most 4 per message by default).
+  are listed under the message (at most 4 per message by default).
 - Links in code blocks and inline code never unfurl. Neither do localhost,
   private-network and `.local` hosts, `bb://` and other app schemes, bb
   thread links, bb connect port shares (`*.getbb.app`), sign-in links and
@@ -25,8 +24,7 @@ a message changes, and there is no directive to emit.
 
 When you want the user to see a preview of a page, make it the message's
 only link, or put its URL on its own line. Put at most three standalone
-links in one message; later ones fall back to
-hover.
+links in one message; later ones fall back to hover.
 
 ## Commands
 
