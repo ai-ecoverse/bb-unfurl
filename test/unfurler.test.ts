@@ -65,6 +65,14 @@ async function preview(url: string) {
   return outcome.preview;
 }
 
+describe("cleanText", () => {
+  it("decodes entities left by double escaping", async () => {
+    const { cleanText } = await import("../lib/metadata");
+    expect(cleanText("this PR&#39;s base &amp; &quot;more&quot; &#x2014; done", 100)).toBe('this PR\'s base & "more" — done');
+    expect(cleanText("AT&T &bogus;", 100)).toBe("AT&T &bogus;");
+  });
+});
+
 describe("Unfurler", () => {
   it("reads a GitHub pull request page (gzip, large image, og:url)", async () => {
     const p = await preview("https://github.com/example-org/widget/pull/1234");

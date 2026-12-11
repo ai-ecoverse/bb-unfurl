@@ -37,11 +37,24 @@ export interface PageMeta {
 export const TITLE_MAX = 200;
 export const DESCRIPTION_MAX = 400;
 
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+
+/** Entities left in text that was escaped twice (GitHub's `PR&#39;s`). */
+export function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|amp|lt|gt|quot|apos|nbsp);/gi, (match, entity: string) => {
+    const lower = entity.toLowerCase();
+    const code = lower.startsWith("#x") ? Number.parseInt(lower.slice(2), 16) : lower.startsWith("#") ? Number.parseInt(lower.slice(1), 10) : null;
+    if (code === null) return ENTITIES[lower] ?? match;
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+  });
+}
+
 /** Collapse whitespace, drop control characters, cut to `max` characters on a word boundary. */
 export function cleanText(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
+  value = decodeEntities(value);
   // eslint-disable-next-line no-control-regex
-  const text = value.replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u2028\u2029\ufeff]/g, " ").replace(/\s+/g, " ").trim();
+  const text = (value as string).replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u2028\u2029\ufeff]/g, " ").replace(/\s+/g, " ").trim();
   if (text === "") return null;
   if (text.length <= max) return text;
   const cut = text.slice(0, max - 1);
