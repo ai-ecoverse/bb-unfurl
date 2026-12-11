@@ -80,6 +80,26 @@ link. Touch screens keep the compact list instead.
 | PDFs and images | a file card from the response headers (name, type, size) or the image itself |
 | JSON and other files | no card |
 
+### Pull request quick actions
+
+Cards for GitHub pull requests have **Merge** and **Close** buttons, in
+inline cards, hovercards and the touch-screen list. A button does not touch
+GitHub. It sends the thread's agent a message saying what was clicked:
+
+```
+Clicked **Merge** on the link preview for example-org/widget#1234: https://github.com/example-org/widget/pull/1234
+```
+
+The agent decides what to do, with its own credentials and judgement (it
+may check CI first, or say the PR is already merged). The first click arms
+the button (**Confirm merge**) and the second sends, so a stray tap on a
+phone does nothing. If the agent is busy, the message is queued after its
+current turn instead of interrupting it. Buttons appear only on cards inside
+a thread's timeline, and the click messages themselves get no card. Turn
+them off with the `prActions` setting.
+
+![Pull request actions](docs/screenshots/pr-actions.png)
+
 ### Coexisting with Link Hovercards
 
 [Link Hovercards](https://github.com/bborn/bb-plugin-link-hovercards) shows
@@ -143,6 +163,7 @@ The server does all fetching, because of CORS, bb connect and phones:
 | `maxStandalone` | 3 | Inline cards per message |
 | `maxCompact` | 4 | Compact cards per message |
 | `skipPatterns` | empty | One per line: a host (`*.corp.example.com`), a URL prefix without the scheme (`github.com/*/pull/*`), or `/regex/` |
+| `prActions` | on | Merge and Close buttons on pull request cards |
 | `respectOtherPlugins` | on | Leave GitHub/Linear hover to Link Hovercards while it runs |
 | `cacheHours` | 24 | How long a preview is kept |
 

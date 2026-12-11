@@ -13,6 +13,9 @@ type differently.
   on one and its card opens.
 - **Compact cards on phones and tablets**, which cannot hover: the links in
   a message's running text are listed under it, and a tap opens the link.
+- **Merge and Close buttons on pull request cards.** A click tells the
+  thread's agent what you clicked, and the agent does the work. Each button
+  asks for a second click to confirm.
 - Cards for YouTube, Vimeo, Reddit, Spotify and TikTok through oEmbed, X
   posts, npm packages through the registry, and file cards for PDFs and
   images.

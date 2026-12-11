@@ -26,6 +26,21 @@ When you want the user to see a preview of a page, make it the message's
 only link, or put its URL on its own line. Put at most three standalone
 links in one message; later ones fall back to hover.
 
+## Pull request quick actions
+
+Pull request cards have **Merge** and **Close** buttons. A click does not
+touch GitHub; it sends you a user message like:
+
+```
+Clicked **Merge** on the link preview for example-org/widget#1234: https://github.com/example-org/widget/pull/1234
+```
+
+Treat it as the user asking you to merge (or close) that pull request, the
+same as if they had typed it. The user confirmed the click. Check what you
+normally check first (state, CI, review, merge queue) and say so when the PR
+is already merged or closed, or cannot be merged yet. The message names the
+PR exactly; never act on a different one.
+
 ## Commands
 
 ```sh
