@@ -36,7 +36,7 @@ describe("checkUrl", () => {
     ["https://customer-a.example/page", "reserved-host"],
     ["https://ordinary.test/", "reserved-host"],
     ["https://example.com/", "reserved-host"],
-    ["https://lars--5173.getbb.app/", "bb-host"],
+    ["https://someone--5173.getbb.app/", "bb-host"],
     ["https://someone.getbb.app/threads/thr_x", "bb-host"],
     ["bb://thread/thr_abc", "scheme"],
     ["file:///Users/someone/notes.md", "scheme"],

@@ -52,7 +52,7 @@ describe("server", () => {
 
   it("re-applies the URL policy to whatever the browser sends", async () => {
     const harness = await host({ skipPatterns: "*.example-news.dev" });
-    for (const url of ["http://127.0.0.1:38886/", "file:///etc/passwd", "https://lars--5173.getbb.app/", "https://blog.example-news.dev/x"]) {
+    for (const url of ["http://127.0.0.1:38886/", "file:///etc/passwd", "https://someone--5173.getbb.app/", "https://blog.example-news.dev/x"]) {
       const result = (await harness.behavior.callRpc("unfurl", { url })) as UnfurlResult;
       expect(result.ok, url).toBe(false);
     }
