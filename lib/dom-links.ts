@@ -15,7 +15,7 @@ export interface MessageLink {
   key: string;
   /** Alone on its line: gets an inline card under its paragraph. */
   standalone: boolean;
-  /** The paragraph a standalone card goes after. */
+  /** The paragraph a standalone card goes after; null for a card at the end of the message. */
   block: HTMLElement | null;
   /** The other plugin's card owns hover and touch for this link. */
   claimed: boolean;
@@ -26,10 +26,18 @@ export interface ScanLimits {
   maxStandalone: number;
   /** Compact cards under a message on touch screens. */
   maxCompact: number;
+  /**
+   * Hover-capable devices: a message whose only unfurlable link sits in
+   * running text gets that link's card at the end of the message.
+   */
+  singleLink?: boolean;
 }
 
 export interface ScanResult {
-  /** Links that get an inline card, in order, de-duplicated. */
+  /**
+   * Links that get an inline card, in order, de-duplicated: standalone links
+   * (after their paragraph), or a message's only link (`block` null, at the end).
+   */
   standalone: MessageLink[];
   /** Links in running text, de-duplicated, excluding ones that already have a card. */
   inline: MessageLink[];
@@ -149,6 +157,13 @@ export function scanMessage(root: Element, classify: Classify, limits: ScanLimit
   }
   const carded = new Set<string>();
   const standalone: MessageLink[] = [];
+  const distinct = new Set(all.map((link) => link.key));
+  if (limits.singleLink && limits.maxStandalone > 0 && distinct.size === 1) {
+    // One link, however often it repeats: a card for it, under its own paragraph
+    // when it stands alone there, else at the end of the message.
+    const first = all.find((link) => link.standalone) ?? { ...all[0]!, block: null };
+    return { standalone: [first], inline: [], compact: [], all };
+  }
   for (const link of all) {
     if (!link.standalone || carded.has(link.key)) continue;
     if (standalone.length >= limits.maxStandalone) break;

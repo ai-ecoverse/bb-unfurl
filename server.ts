@@ -41,6 +41,13 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
       description: "Show a preview card under a paragraph that is only a link.",
       default: true,
     },
+    singleLinkCard: {
+      type: "boolean",
+      label: "Preview a message's only link",
+      description:
+        "On devices with hover, a message with exactly one link gets its card under the message, even when the link sits inside a sentence.",
+      default: true,
+    },
     hover: {
       type: "boolean",
       label: "Preview links in running text on hover",
@@ -151,6 +158,7 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
     const claims = current.respectOtherPlugins ? activeClaims(await runningPlugins()) : [];
     return {
       standalone: current.standalone,
+      singleLinkCard: current.singleLinkCard,
       hover: current.hover,
       touchCards: current.touchCards,
       maxStandalone: current.maxStandalone,

@@ -61,7 +61,7 @@ describe("server", () => {
   it("reports settings and the links another running plugin claims", async () => {
     const without = await host();
     const plain = (await without.behavior.callRpc("config", null)) as UnfurlConfig;
-    expect(plain).toMatchObject({ standalone: true, hover: true, touchCards: true, maxStandalone: 3, maxCompact: 4, claimed: [], claimedBy: [] });
+    expect(plain).toMatchObject({ standalone: true, singleLinkCard: true, hover: true, touchCards: true, maxStandalone: 3, maxCompact: 4, claimed: [], claimedBy: [] });
     await dispose?.();
     const withHovercards = await host({ maxCompact: 2 }, ["link-hovercards"]);
     const config = (await withHovercards.behavior.callRpc("config", null)) as UnfurlConfig;

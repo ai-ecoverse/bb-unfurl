@@ -55,6 +55,8 @@ export type UnfurlResult = z.infer<typeof unfurlResultSchema>;
 export const configSchema = z
   .object({
     standalone: z.boolean(),
+    /** Hover-capable devices: a card for a message's only link, wherever it sits. */
+    singleLinkCard: z.boolean(),
     hover: z.boolean(),
     touchCards: z.boolean(),
     maxStandalone: z.number().int().min(0),

@@ -163,14 +163,20 @@ function placeSlots(root: Element, standalone: MessageLink[], compact: MessageLi
   const keep = new Set<HTMLElement>();
   let previous: { block: HTMLElement; after: HTMLElement } | null = null;
   for (const link of standalone) {
-    const block = link.block!;
     const id = `card:${link.key}`;
     const element = existing.get(id) ?? createSlot("card", link.key);
+    keep.add(element);
+    const block = link.block;
+    if (block === null) {
+      // A message's only link, inside running text: its card goes under the message.
+      if (root.lastChild !== element) root.append(element);
+      slots.push({ id: `${id}@end:${blockId(root)}`, element, kind: "card", links: [link], root });
+      continue;
+    }
     // After the paragraph, or after the previous card of the same paragraph.
     const after: HTMLElement = previous !== null && previous.block === block ? previous.after : block;
     if (after.nextSibling !== element) after.after(element);
     previous = { block, after: element };
-    keep.add(element);
     slots.push({ id: `${id}@${blockId(block)}`, element, kind: "card", links: [link], root });
   }
   if (touch && compact.length > 0) {
@@ -238,9 +244,12 @@ function MessageCards({ config, touch }: { config: UnfurlConfig; touch: boolean 
       }
       const result = scanMessage(root, classify, {
         maxStandalone: standaloneOn ? config.maxStandalone : 0,
+        singleLink: !touch && config.singleLinkCard,
         maxCompact: stripOn ? config.maxCompact : 0,
       });
-      for (const link of result.standalone) carded.current.add(link.anchor);
+      // A link with a card under it needs no hovercard: every copy of it in the message.
+      const withCard = new Set(result.standalone.map((link) => link.key));
+      for (const link of result.all) if (withCard.has(link.key)) carded.current.add(link.anchor);
       const placed = placeSlots(root, result.standalone, stripOn ? result.compact : [], stripOn);
       perRoot.set(root, placed);
     };
