@@ -8,12 +8,18 @@ special syntax, no setup.
 - **A link alone on its line** (a bare URL, `<url>`, or `[text](url)` as the
   whole paragraph) gets an inline card under it: image, title, description,
   site name, favicon and domain.
-- **A link inside a sentence** stays as it is. On desktop its card opens on
-  hover.
+- **A message's only link** gets the same card under the message on
+  devices with hover, wherever the link sits; the sentence stays as it is.
+  That is the most common case: about 11% of messages in the traces have
+  exactly one link.
+- **Links inside the text of a message with two or more links** stay as they
+  are. On desktop each card opens on hover.
 - **On touch screens**, which cannot hover, compact cards for the links in a
   message's running text are listed under the message. Tapping one opens the
   link. Touch is detected with `matchMedia('(hover: none), (pointer: coarse)')`,
   never the user agent.
+
+![A message's only link](docs/screenshots/single-link.png)
 
 ![Inline cards](docs/screenshots/inline-cards-light.png)
 
@@ -58,6 +64,11 @@ Per message: at most 3 inline cards (later standalone links fall back to
 hover) and 4 compact cards on touch screens. Duplicate links (same URL up to
 tracking parameters, fragment and trailing slash) get one card.
 
+"A message's only link" counts distinct links by that same cache key, after
+the URL policy and your skip patterns: links in code, linked images and
+skipped links do not count, and a link repeated three times is still one
+link. Touch screens keep the compact list instead.
+
 ### Sites that say little to bots
 
 | Site | What Unfurl asks instead |
@@ -74,8 +85,8 @@ tracking parameters, fragment and trailing slash) get one card.
 [Link Hovercards](https://github.com/bborn/bb-plugin-link-hovercards) shows
 live state for GitHub pull requests, issues and Linear issues on hover.
 While it runs, Unfurl leaves hover and the touch list for those links to it,
-so a link never gets two hovercards. Standalone links still get Unfurl's
-inline card. Turn this off with the `respectOtherPlugins` setting.
+so a link never gets two hovercards. Standalone links, and a claimed link
+that is a message's only link, still get Unfurl's inline card. Turn this off with the `respectOtherPlugins` setting.
 
 ## How it works
 
@@ -126,6 +137,7 @@ The server does all fetching, because of CORS, bb connect and phones:
 | Setting | Default | |
 | --- | --- | --- |
 | `standalone` | on | Inline cards for links on their own line |
+| `singleLinkCard` | on | On devices with hover, a card under a message whose only link sits inside a sentence |
 | `hover` | on | Hovercards for links in running text (desktop) |
 | `touchCards` | on | Compact cards under messages on touch screens |
 | `maxStandalone` | 3 | Inline cards per message |

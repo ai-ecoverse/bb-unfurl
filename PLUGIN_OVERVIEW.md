@@ -7,8 +7,10 @@ type differently.
 
 - **Inline cards** under a link that stands on its own line, a bare URL or a
   Markdown link with its own text.
-- **Hovercards** for links inside a sentence: rest the pointer on one and
-  its card opens.
+- **A card for a message's only link** on desktop, even when it sits inside a
+  sentence, which is the most common case in agent replies.
+- **Hovercards** for the links in a message with several: rest the pointer
+  on one and its card opens.
 - **Compact cards on phones and tablets**, which cannot hover: the links in
   a message's running text are listed under it, and a tap opens the link.
 - Cards for YouTube, Vimeo, Reddit, Spotify and TikTok through oEmbed, X

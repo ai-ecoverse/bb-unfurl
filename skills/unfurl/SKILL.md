@@ -8,11 +8,13 @@ description: "How links in bb chat turn into preview cards (Unfurl plugin), and 
 Links in rendered messages unfurl on their own. Nothing about how you write
 a message changes, and there is no directive to emit.
 
-- A link alone on its line (a bare URL, `<url>`, or `[text](url)` as the
-  whole paragraph) gets an inline preview card under it: image, title,
-  description, site and favicon.
-- A link inside a sentence stays as it is. On desktop its card opens on
-  hover. On touch screens, compact cards for those links are listed under
+- A message's only link gets an inline preview card under the message on
+  desktop, wherever it sits: image, title, description, site and favicon.
+- In a message with several links, a link alone on its line (a bare URL,
+  `<url>`, or `[text](url)` as the whole paragraph) gets the card under its
+  paragraph. A link inside a sentence stays as it is; on desktop its card
+  opens on hover. On touch screens, compact cards for links in running text
+  are listed under
   the message (at most 4 per message by default).
 - Links in code blocks and inline code never unfurl. Neither do localhost,
   private-network and `.local` hosts, `bb://` and other app schemes, bb
@@ -21,8 +23,9 @@ a message changes, and there is no directive to emit.
   Jira, SharePoint, …).
 - No metadata means no card: the plain link stays.
 
-When you want the user to see a preview of a page, put its URL on its own
-line. Put at most three such links in one message; later ones fall back to
+When you want the user to see a preview of a page, make it the message's
+only link, or put its URL on its own line. Put at most three standalone
+links in one message; later ones fall back to
 hover.
 
 ## Commands

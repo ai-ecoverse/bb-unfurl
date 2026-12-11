@@ -40,16 +40,42 @@ Almost every link is inline, usually as a Markdown link with custom text
 (36,692 of them; only 36 used the URL itself as the text). Standalone links
 are rare and mostly pasted by the user (232 of 420). So:
 
-- **Hover (desktop) and the compact list (touch) carry most of the value.**
-  A plugin that only unfurled standalone links would miss 99% of links.
+- **Running-text links carry most of the value.** A plugin that only
+  unfurled standalone links would miss 99% of links. On desktop, a
+  message's only link gets a card (see below); other inline links get
+  hovercards. On touch screens they get the compact list.
 - Standalone cards must be capped: a message that pastes a reading list
   should not turn into a wall of cards. The default cap is 3 per message.
 - List items stay inline. Lists of 5–20 PR links are common in status
   reports, and a card per item would bury the text.
 
-Links per message (outside code): 1 link in 17,787 messages, 2 in 5,942,
-3 in 1,890, 4 in 855, 5–9 in 651, 10 or more in 90. The touch-screen list
-shows at most 4 compact cards, which covers 98% of messages completely.
+### Links per message
+
+Counted over the bb threads alone (159,221 user and assistant messages),
+the way the plugin counts: each link passed through the URL policy, links in
+code left out, and a URL repeated in one message counted once (by cache
+key).
+
+| Unfurlable links in the message | Messages |
+| --- | ---: |
+| 1 | 17,167 |
+| 2 | 5,593 |
+| 3 | 1,763 |
+| 4 | 719 |
+| 5–9 | 554 |
+| 10 or more | 71 |
+
+One link is by far the most common shape: 66% of messages with a link, and
+about 11% of all messages. Those links are almost never standalone, so a
+standalone-only rule would show about 420 cards where this shape asks for
+17,000. Hence the desktop rule: **on devices with hover, a message with
+exactly one unfurlable link gets its inline card under the message**,
+wherever the link sits. Of those messages, 74% link a GitHub pull request
+and 14% a GitHub Actions run; no URL shape is exempt. Messages with two or
+more links keep standalone cards (up to 3) and hover for the rest.
+
+Touch screens keep the compact list, at most 4 cards, which covers 97.6% of
+messages with a link completely.
 
 ## What the links point at
 
@@ -120,7 +146,8 @@ session).
   Unfurl them. PRs and issues are also what Link Hovercards shows with live
   state, CI and review: while it runs, Unfurl leaves hover and the touch list
   for those links to it (70% of eligible inline links in these traces) and
-  only draws its own card for standalone ones. Actions runs, commits,
+  only draws its own card for standalone ones and for a message's only
+  link. Actions runs, commits,
   releases, blobs and repositories are Unfurl's alone.
 - **Private repositories** answer 404 to a server without a session. That
   is cached as "no card" for a day; the link stays plain.

@@ -30,6 +30,7 @@
   "bbMarketplace": {
     "category": "thread-content",
     "screenshots": [
+      "./docs/screenshots/single-link.png",
       "./docs/screenshots/inline-cards-light.png",
       "./docs/screenshots/hovercard.png",
       "./docs/screenshots/touch-cards.png",
