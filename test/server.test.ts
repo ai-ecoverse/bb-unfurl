@@ -83,7 +83,7 @@ describe("server", () => {
     expect(((await off.behavior.callRpc("config", null)) as UnfurlConfig).claimed).toEqual([]);
   });
 
-  it("tells the thread's agent which pull request button was clicked", async () => {
+  it("asks the thread's agent to act on the pull request", async () => {
     const harness = await host();
     const result = await harness.behavior.callRpc("prAction", {
       threadId: "thr_abc123def4",
@@ -96,8 +96,8 @@ describe("server", () => {
     const args = calls[0]![0] as { threadId: string; mode: string; input: { text: string }[]; pluginSubmission: unknown };
     expect(args.threadId).toBe("thr_abc123def4");
     expect(args.mode).toBe("queue-if-active");
-    expect(args.input[0]!.text).toBe(
-      "Clicked **Merge** on the link preview for example-org/widget#1234: https://github.com/example-org/widget/pull/1234",
+    expect(args.input[0]!.text).toMatch(
+      /^Merge example-org\/widget#1234: https:\/\/github\.com\/example-org\/widget\/pull\/1234\n\n\(Sent with the \*\*Merge\*\* button .* changes nothing on GitHub, so merge it yourself\.\)$/,
     );
     expect(args.pluginSubmission).toEqual({
       pluginId: "unfurl",

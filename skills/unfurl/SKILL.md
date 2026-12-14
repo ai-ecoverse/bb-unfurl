@@ -32,11 +32,15 @@ Pull request cards have **Merge** and **Close** buttons. A click does not
 touch GitHub; it sends you a user message like:
 
 ```
-Clicked **Merge** on the link preview for example-org/widget#1234: https://github.com/example-org/widget/pull/1234
+Merge example-org/widget#1234: https://github.com/example-org/widget/pull/1234
+
+(Sent with the **Merge** button on this pull request's link preview. The button only sends this message and changes nothing on GitHub, so merge it yourself.)
 ```
 
-Treat it as the user asking you to merge (or close) that pull request, the
-same as if they had typed it. The user confirmed the click. Check what you
+It is the user asking you to merge (or close) that pull request, the same
+as if they had typed it; the user confirmed the click. Nothing happened on
+GitHub when they clicked, so do not look for a merge or a failed click there:
+merging or closing is your job. Check what you
 normally check first (state, CI, review, merge queue) and say so when the PR
 is already merged or closed, or cannot be merged yet. (With bb's GitHub
 plugin installed, merged and closed PRs show no buttons, but the state can

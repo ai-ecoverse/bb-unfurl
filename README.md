@@ -86,10 +86,13 @@ link. Touch screens keep the compact list instead.
 
 Cards for GitHub pull requests have **Merge** and **Close** buttons, in
 inline cards, hovercards and the touch-screen list. A button does not touch
-GitHub. It sends the thread's agent a message saying what was clicked:
+GitHub. It sends the thread's agent a message asking it to merge or close
+the PR, and saying the button itself changed nothing:
 
 ```
-Clicked **Merge** on the link preview for example-org/widget#1234: https://github.com/example-org/widget/pull/1234
+Merge example-org/widget#1234: https://github.com/example-org/widget/pull/1234
+
+(Sent with the **Merge** button on this pull request's link preview. The button only sends this message and changes nothing on GitHub, so merge it yourself.)
 ```
 
 The agent decides what to do, with its own credentials and judgement (it

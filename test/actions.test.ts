@@ -26,12 +26,16 @@ describe("prRef", () => {
 });
 
 describe("actionMessage", () => {
-  it("says which button was clicked on which pull request", () => {
+  it("asks the agent to act and says the button did nothing on GitHub", () => {
     const pr = prRef("https://github.com/example-org/widget/pull/1234/files")!;
     expect(actionMessage("merge", pr)).toBe(
-      "Clicked **Merge** on the link preview for example-org/widget#1234: https://github.com/example-org/widget/pull/1234",
+      "Merge example-org/widget#1234: https://github.com/example-org/widget/pull/1234\n\n" +
+        "(Sent with the **Merge** button on this pull request's link preview. The button only sends this message and changes nothing on GitHub, so merge it yourself.)",
     );
-    expect(actionMessage("close", pr)).toMatch(/^Clicked \*\*Close\*\*/);
+    expect(actionMessage("close", pr)).toBe(
+      "Close example-org/widget#1234 without merging it: https://github.com/example-org/widget/pull/1234\n\n" +
+        "(Sent with the **Close** button on this pull request's link preview. The button only sends this message and changes nothing on GitHub, so close it yourself.)",
+    );
   });
 });
 
@@ -46,10 +50,22 @@ describe("threadIdOf", () => {
 
 describe("isActionMessage", () => {
   it("recognises click messages as written and as rendered", () => {
-    const text = actionMessage("merge", prRef("https://github.com/example-org/widget/pull/1")!);
-    expect(isActionMessage(text)).toBe(true);
-    expect(isActionMessage(text.replace(/\*\*/g, ""))).toBe(true);
+    const pr = prRef("https://github.com/example-org/widget/pull/1")!;
+    for (const action of ["merge", "close"] as const) {
+      const text = actionMessage(action, pr);
+      expect(isActionMessage(text)).toBe(true);
+      // Rendered: no Markdown, and the paragraphs run together in textContent.
+      expect(isActionMessage(text.replace(/\*\*/g, "").replace(/\n+/g, ""))).toBe(true);
+    }
+    expect(isActionMessage("Merge example-org/widget#1: https://github.com/example-org/widget/pull/1 once CI is green")).toBe(false);
+    expect(isActionMessage("Received: Merge example-org/widget#1: https://github.com/example-org/widget/pull/1")).toBe(false);
     expect(isActionMessage("I clicked merge on the PR yesterday")).toBe(false);
+  });
+
+  it("still recognises the older click messages", () => {
+    const old = "Clicked **Merge** on the link preview for example-org/widget#1: https://github.com/example-org/widget/pull/1";
+    expect(isActionMessage(old)).toBe(true);
+    expect(isActionMessage(old.replace(/\*\*/g, ""))).toBe(true);
     expect(isActionMessage("Received: Clicked Merge on the link preview for x")).toBe(false);
   });
 });

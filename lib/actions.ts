@@ -1,5 +1,5 @@
 // Quick actions on pull request cards. A click does not touch GitHub: it
-// tells the thread's agent which button was clicked, and the agent acts.
+// asks the thread's agent to merge or close the PR, and the agent acts.
 // Pure, so the server (which builds the message) and the app share it.
 
 export const PR_ACTIONS = ["merge", "close"] as const;
@@ -31,16 +31,29 @@ export function prRef(url: string): PrRef | null {
   return { owner, repo, number, url: `https://github.com/${owner}/${repo}/pull/${number}` };
 }
 
-/** What the agent reads. States the click; the agent decides what to do. */
+/**
+ * What the agent reads: an instruction, as if the user had typed it. The
+ * second paragraph says the button did nothing on GitHub; agents shown a bare
+ * "Clicked Merge" took it for GitHub's own button and went looking for a merge
+ * that never happened ("your click didn't go through").
+ */
 export function actionMessage(action: PrAction, pr: PrRef): string {
-  return `Clicked **${PR_ACTION_LABELS[action].label}** on the link preview for ${pr.owner}/${pr.repo}#${pr.number}: ${pr.url}`;
+  const ref = `${pr.owner}/${pr.repo}#${pr.number}`;
+  const label = PR_ACTION_LABELS[action].label;
+  const ask = action === "merge" ? `Merge ${ref}: ${pr.url}` : `Close ${ref} without merging it: ${pr.url}`;
+  const yourself = action === "merge" ? "merge it yourself" : "close it yourself";
+  return `${ask}\n\n(Sent with the **${label}** button on this pull request's link preview. The button only sends this message and changes nothing on GitHub, so ${yourself}.)`;
 }
 
-const ACTION_TEXT = /^\s*Clicked \*{0,2}(?:Merge|Close)\*{0,2} on the link preview for /;
+const ACTION_TEXT = [
+  /^\s*(?:Merge|Close) [\w.-]+\/[\w.-]+#\d+(?: without merging it)?: https:\/\/\S+\s*\(Sent with the \*{0,2}(?:Merge|Close)\*{0,2} button on this pull request's link preview\./,
+  // Earlier versions: "Clicked **Merge** on the link preview for owner/repo#1: url".
+  /^\s*Clicked \*{0,2}(?:Merge|Close)\*{0,2} on the link preview for /,
+];
 
 /** A message this plugin sent for a click (Markdown or rendered text): it gets no card, the user just saw one. */
 export function isActionMessage(text: string | null | undefined): boolean {
-  return typeof text === "string" && ACTION_TEXT.test(text);
+  return typeof text === "string" && ACTION_TEXT.some((pattern) => pattern.test(text));
 }
 
 /** The bb thread a rendered message belongs to, from its timeline row; null outside a thread timeline. */

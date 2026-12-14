@@ -13,8 +13,8 @@ type differently.
   on one and its card opens.
 - **Compact cards on phones and tablets**, which cannot hover: the links in
   a message's running text are listed under it, and a tap opens the link.
-- **Merge and Close buttons on pull request cards.** A click tells the
-  thread's agent what you clicked, and the agent does the work. Each button
+- **Merge and Close buttons on pull request cards.** A click asks the
+  thread's agent to merge or close the PR, and the agent does the work. Each button
   asks for a second click to confirm. With bb's GitHub plugin installed,
   the card also shows whether the PR is open, merged or closed, merged or
   closed PRs get no buttons, and a pill jumps to the bb thread working on
