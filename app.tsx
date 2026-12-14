@@ -161,7 +161,7 @@ function StandaloneSlot({ link, prActions }: { link: MessageLink; prActions: boo
   return (
     <CardFrame>
       <div className="mb-2 mt-1">
-        <PreviewCard preview={result.preview} href={link.anchor.href} actions={actions} />
+        <PreviewCard preview={result.preview} href={link.anchor.href} source={link.anchor} actions={actions} />
       </div>
     </CardFrame>
   );
@@ -171,7 +171,7 @@ function CompactItem({ link, visible, prActions }: { link: MessageLink; visible:
   const result = usePreview(link.key, link.href, visible);
   const actions = usePrActions(link.anchor, link.href, prActions, visible);
   if (result === null || !result.ok) return null;
-  return <CompactCard preview={result.preview} href={link.anchor.href} actions={actions} />;
+  return <CompactCard preview={result.preview} href={link.anchor.href} source={link.anchor} actions={actions} />;
 }
 
 function CompactSlot({ links, root, prActions }: { links: MessageLink[]; root: Element; prActions: boolean }) {
@@ -452,7 +452,7 @@ function HoverBody({ target, prActions }: { target: Hovered; prActions: boolean 
     return <CardSkeleton label={label} />;
   }
   if (!result.ok) return null;
-  return <PreviewCard preview={result.preview} href={target.anchor.href} actions={actions} />;
+  return <PreviewCard preview={result.preview} href={target.anchor.href} source={target.anchor} actions={actions} />;
 }
 
 function HoverCards({

@@ -4,6 +4,7 @@
 import { useState, type ReactNode } from "react";
 import { UrlLink } from "@get-bb/plugin-sdk/app";
 import type { Preview } from "../contract";
+import { openThroughMessageLink } from "@/lib/open-link";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +32,15 @@ function fileLabel(preview: Preview): string {
   const type = preview.mediaType ?? "";
   const name = type === "application/pdf" ? "PDF" : type.startsWith("image/") ? type.slice(6).toUpperCase().replace("SVG+XML", "SVG") : "File";
   return [name, formatBytes(preview.fileSize)].filter(Boolean).join(" · ");
+}
+
+/**
+ * The card's link. A plain click opens it through `source`, bb's own link in
+ * the message, so it goes where that link would: the built-in browser when bb
+ * has one and the user wants links there, the system browser otherwise.
+ */
+function CardLink({ source, ...props }: React.ComponentProps<typeof UrlLink> & { source?: HTMLAnchorElement }) {
+  return <UrlLink {...props} onClick={(event) => openThroughMessageLink(event, source)} />;
 }
 
 /** An <img> that removes itself when it fails to load, so a broken image never shows. */
@@ -83,11 +93,14 @@ function Footer({ preview }: { preview: Preview }) {
 export function PreviewCard({
   preview,
   href,
+  source,
   className,
   actions,
 }: {
   preview: Preview;
   href: string;
+  /** bb's link in the message this card is for; clicks open through it. */
+  source?: HTMLAnchorElement;
   className?: string;
   /** Buttons under the card's text (pull request quick actions). */
   actions?: ReactNode;
@@ -104,51 +117,63 @@ export function PreviewCard({
     >
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <SiteLine preview={preview} />
-        <UrlLink
+        <CardLink
           href={href}
+          source={source}
           className="line-clamp-2 text-sm font-semibold leading-snug text-foreground no-underline [overflow-wrap:anywhere] hover:underline"
           title={preview.title}
         >
           {preview.kind === "file" ? <Icon name="FileText" className="mr-1 inline size-3.5 align-[-2px]" /> : null}
           {preview.title}
-        </UrlLink>
+        </CardLink>
         {preview.description !== null ? (
           <p className="m-0 line-clamp-3 text-[13px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
             {preview.description}
           </p>
         ) : null}
         {large ? (
-          <UrlLink href={href} tabIndex={-1} aria-hidden="true" className="mt-1 block w-fit max-w-full">
+          <CardLink href={href} source={source} tabIndex={-1} aria-hidden="true" className="mt-1 block w-fit max-w-full">
             <SafeImage
               src={image.src}
               alt={image.alt ?? ""}
               className="block max-h-72 w-auto max-w-full rounded-md border border-border/60 bg-muted object-cover"
               style={ratio !== null ? { aspectRatio: String(ratio), width: Math.min(360, image.width ?? 360) } : { maxWidth: 360 }}
             />
-          </UrlLink>
+          </CardLink>
         ) : null}
         <Footer preview={preview} />
         {actions ? <div className="mt-1">{actions}</div> : null}
       </div>
       {image !== null && !large ? (
-        <UrlLink href={href} tabIndex={-1} aria-hidden="true" className="shrink-0 self-start">
+        <CardLink href={href} source={source} tabIndex={-1} aria-hidden="true" className="shrink-0 self-start">
           <SafeImage
             src={image.src}
             alt={image.alt ?? ""}
             className="size-16 rounded-md border border-border/60 bg-muted object-cover sm:size-20"
           />
-        </UrlLink>
+        </CardLink>
       ) : null}
     </div>
   );
 }
 
 /** One row in the touch-screen list under a message. The row is the link; actions sit below it. */
-export function CompactCard({ preview, href, actions }: { preview: Preview; href: string; actions?: ReactNode }) {
+export function CompactCard({
+  preview,
+  href,
+  source,
+  actions,
+}: {
+  preview: Preview;
+  href: string;
+  source?: HTMLAnchorElement;
+  actions?: ReactNode;
+}) {
   const image = preview.image;
   const row = (
-    <UrlLink
+    <CardLink
       href={href}
+      source={source}
       className={cn(
         "flex min-w-0 items-center gap-2.5 px-2.5 py-2 text-left no-underline transition-colors active:bg-muted",
         actions ? "rounded-t-lg" : "rounded-lg border border-border bg-card",
@@ -163,7 +188,7 @@ export function CompactCard({ preview, href, actions }: { preview: Preview; href
       {image !== null ? (
         <SafeImage src={image.src} alt="" className="size-11 shrink-0 rounded-md border border-border/60 bg-muted object-cover" />
       ) : null}
-    </UrlLink>
+    </CardLink>
   );
   if (!actions) return row;
   return (
