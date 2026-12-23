@@ -67,7 +67,7 @@
     "cron-parser": "^5.5.0",
     "hono": "^4.11.9",
     "jsdom": "31.3.0",
-    "marked": "18.4.2",
+    "marked": "18.4.4",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",
     "typescript": "^7.0.0",
