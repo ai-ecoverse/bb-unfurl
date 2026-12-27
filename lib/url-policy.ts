@@ -2,6 +2,7 @@
 // which links to look at (no request for a link that can never unfurl), and
 // the server applies it again to every URL it is asked about, because the
 // browser's word is not trusted.
+import { GITHUB_FRAGMENT } from "./github-ref.js";
 import { isIpLiteral, isPublicAddress } from "./net/ip.js";
 
 export type SkipReason =
@@ -145,9 +146,15 @@ export interface PolicyOptions {
   allowedPorts?: ReadonlySet<number>;
 }
 
+/** Drops the fragment, unless it says which lines or which comment on GitHub is meant. */
+function trimFragment(url: URL): void {
+  if (!/^(?:www\.)?github\.com$/i.test(url.hostname) || !GITHUB_FRAGMENT.test(url.hash)) url.hash = "";
+}
+
 /**
- * Decide whether `href` can unfurl. Returns the URL to fetch (fragment
- * dropped) and the cache key (tracking parameters dropped, too).
+ * Decide whether `href` can unfurl. Returns the URL to ask about (fragment
+ * dropped, but see `trimFragment`) and the cache key (tracking parameters
+ * dropped, too).
  */
 export function checkUrl(href: string, options: PolicyOptions = {}): PolicyResult {
   let url: URL;
@@ -175,7 +182,7 @@ export function checkUrl(href: string, options: PolicyOptions = {}): PolicyResul
   if (!(options.allowedPorts ?? ALLOWED_PORTS).has(port)) return { ok: false, reason: "port" };
   if (AUTH_WALLED_HOSTS.some((suffix) => hasSuffix(host, suffix))) return { ok: false, reason: "auth-walled" };
   if (isSensitive(url)) return { ok: false, reason: "sensitive-url" };
-  url.hash = "";
+  trimFragment(url);
   const fetchUrl = url.toString();
   if (options.skip?.some((pattern) => pattern.test(fetchUrl))) return { ok: false, reason: "skip-pattern" };
   return { ok: true, url: fetchUrl, key: cacheKey(url), host };
@@ -197,7 +204,7 @@ function isSensitive(url: URL): boolean {
 /** The cache key for a URL: lower-case host, no fragment, no tracking parameters, sorted query. */
 export function cacheKey(input: URL | string): string {
   const url = new URL(input.toString());
-  url.hash = "";
+  trimFragment(url);
   url.hostname = url.hostname.toLowerCase();
   const kept = [...url.searchParams.entries()].filter(([name]) => !TRACKING_PARAMS.test(name));
   kept.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));

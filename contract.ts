@@ -12,6 +12,68 @@ export const previewImageSchema = z
   })
   .strict();
 
+/** How a thing on GitHub stands. Runs and jobs use the second line. */
+export const GITHUB_STATES = [
+  ...(["open", "draft", "merged", "closed", "completed", "not-planned"] as const),
+  ...(["success", "failure", "running", "queued", "cancelled", "skipped"] as const),
+] as const;
+export type GithubState = (typeof GITHUB_STATES)[number];
+
+const count = z.number().int().nonnegative().nullable();
+
+/** What a card shows of something on GitHub, instead of the picture GitHub draws. */
+export const githubSchema = z
+  .object({
+    type: z.enum(["pull", "issue", "comment", "commit", "file", "release", "run", "job", "repository"]),
+    /** `owner/name`. */
+    repo: z.string(),
+    /** Of the issue or pull request; a comment has its parent's. */
+    number: z.number().int().positive().nullable(),
+    state: z.enum(GITHUB_STATES).nullable(),
+    /** Of an open pull request's or a commit's checks. */
+    checks: z.enum(["success", "failure", "pending"]).nullable(),
+    additions: count,
+    deletions: count,
+    files: count,
+    comments: count,
+    stars: count,
+    labels: z.array(z.object({ name: z.string(), color: z.string().regex(/^[0-9a-f]{6}$/) }).strict()),
+    /** A branch, tag or short commit. */
+    ref: z.string().nullable(),
+    /** The workflow of a run or job. */
+    workflow: z.string().nullable(),
+    /** How long a finished run or job took. */
+    seconds: count,
+  })
+  .strict();
+export type GithubFacts = z.infer<typeof githubSchema>;
+
+/** A post on X, as its own words. */
+export const postSchema = z
+  .object({
+    name: z.string(),
+    /** With the `@`. */
+    handle: z.string().nullable(),
+    /** The whole text, line breaks kept, links readable. */
+    text: z.string(),
+    /** What is attached; its picture, when there is one, is the preview's `image`. */
+    media: z.enum(["photo", "video"]).nullable(),
+    quote: z.object({ name: z.string(), handle: z.string().nullable(), text: z.string() }).strict().nullable(),
+  })
+  .strict();
+export type Post = z.infer<typeof postSchema>;
+
+/** A few lines of code. */
+export const codeSchema = z
+  .object({
+    path: z.string().nullable(),
+    /** The number of the first line. */
+    from: z.number().int().positive().nullable(),
+    lines: z.array(z.string()),
+  })
+  .strict();
+export type Code = z.infer<typeof codeSchema>;
+
 export const previewSchema = z
   .object({
     /** The URL the preview describes (canonical, after redirects). */
@@ -22,7 +84,8 @@ export const previewSchema = z
     description: z.string().nullable(),
     siteName: z.string().nullable(),
     author: z.string().nullable(),
-    kind: z.enum(["page", "article", "video", "post", "image", "file", "package", "repository"]),
+    /** `github`, `tweet` and `reference` come from a provider: no picture of the page is worth taking. */
+    kind: z.enum(["page", "article", "video", "post", "image", "file", "package", "repository", "github", "tweet", "reference"]),
     image: previewImageSchema.nullable(),
     /** Draw the image full width under the text; otherwise as a thumbnail. */
     largeImage: z.boolean(),
@@ -36,6 +99,14 @@ export const previewSchema = z
     mediaType: z.string().nullable(),
     /** A short fact for the footer: a package version. */
     detail: z.string().nullable(),
+    // Everything below is optional: older apps ignore it, and older previews lack it.
+    /** Same-origin URL of the author's picture. */
+    avatar: z.string().nullable().optional(),
+    github: githubSchema.nullable().optional(),
+    post: postSchema.nullable().optional(),
+    code: codeSchema.nullable().optional(),
+    /** Seconds after which this may have changed; absent when it will not soon. */
+    refreshAfter: z.number().int().positive().nullable().optional(),
   })
   .strict();
 export type Preview = z.infer<typeof previewSchema>;

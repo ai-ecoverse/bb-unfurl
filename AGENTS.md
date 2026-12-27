@@ -20,7 +20,12 @@ Marketplace: self-service listing via the `bb-plugin` topic and `vX.Y.Z` tags. N
 | `lib/net/ip.ts`, `lib/net/safe-fetch.ts` | SSRF guard and the only HTTP client. |
 | `lib/metadata.ts` | open-graph-scraper (HTML-only mode) + cheerio extras (favicon, theme-color, oEmbed discovery). |
 | `lib/providers.ts` | oEmbed providers and the npm registry. |
-| `lib/unfurler.ts` | Policy → cache → fetch → parse; failure TTLs. |
+| `lib/unfurler.ts` | Policy → cache → provider or page → parse; TTLs. |
+| `lib/github-ref.ts` | Pure: what a github.com URL points at, strictly validated. |
+| `lib/gh.ts` | The only other way out: reads GitHub's API through `gh`, with a budget and pauses. |
+| `lib/github-facts.ts` | GitHub previews from facts: batched GraphQL, REST for runs, jobs and comments, how long each stays true. |
+| `lib/tweets.ts`, `lib/apple-docs.ts` | Posts on X from oEmbed; Apple's documentation from its data. |
+| `lib/words.ts`, `components/rich-cards.tsx` | How facts read, and the inside of GitHub, post and code cards. |
 | `lib/image-proxy.ts` | HMAC-signed same-origin image route, image sniffing, inert headers. |
 | `lib/cache.ts` | SQLite tables `previews` and `images` (append-only `MIGRATIONS`). |
 | `lib/actions.ts`, `components/pr-actions.tsx` | Merge/Close quick actions: PR URL parsing, the message the agent gets, the two-click button. The server's `prAction` RPC builds the text and calls `bb.sdk.threads.send` (`queue-if-active`). |
@@ -31,7 +36,11 @@ Marketplace: self-service listing via the `bb-plugin` topic and `vX.Y.Z` tags. N
 
 ## Rules
 
-- All fetching goes through `safeFetch`. Never call `fetch`, `http.request` or a library that fetches on its own.
+- All fetching goes through `safeFetch`, except GitHub's API, which goes through `Gh`. Never call `fetch`, `http.request` or a library that fetches on its own.
+- `Gh` only reads, asks `github.com` alone, and runs `gh` without a shell. What goes into a call was validated by `githubRef` (owner, repository, number, id, commit, tag, path) and travels as a GraphQL variable (`-f`, never `-F` for text: that reads files) or an encoded path segment. Nothing from a page or a message is ever part of a query or a command.
+- Many agents share the account behind `gh`: ask for GitHub things in batches, keep the answers, and stay inside `Gh`'s budget.
+- A source that refuses this plugin's User-Agent is not a source. Never pose as a browser.
+- New preview fields are optional, and old ones stay filled: the native app in use reads new answers, and a new app old ones. A provider that knows a page gives it a kind other than `page`, `article`, `post` or `video`, for which apps photograph the page.
 - The server re-checks every URL with `checkUrl`; the browser's classification is not trusted.
 - Images reach the browser only through `ImageProxy.src()`; never return a third-party image URL to the app.
 - `MIGRATIONS` in `lib/cache.ts` is append-only.

@@ -4,7 +4,8 @@
 // (`bb.sdk.plugins.list`) and calls its RPC (`bb.sdk.plugins.callRpc`). The
 // GitHub plugin keeps a synced list of PRs for the repos of your projects
 // (`listItems`, read locally, fast) and can look up any PR with `gh`
-// (`getPull`, a few seconds). Neither method is published as a stable,
+// (`getPull`, a few seconds and several requests, so this plugin's own
+// batched question goes first: lib/github-facts.ts). Neither method is published as a stable,
 // discoverable API, so every read here is optional: any failure means
 // "state unknown" and the card behaves as if the plugin were not there.
 import { z } from "zod";
@@ -18,8 +19,18 @@ export type PrStateResult = { available: true; state: PrStateValue } | { availab
 
 /** Only the fields read here; the rest of the GitHub plugin's answer is dropped. */
 const listItemsSchema = z.object({
-  items: z.array(z.object({ kind: z.string(), number: z.number(), state: z.string() })),
+  items: z.array(
+    z.object({
+      kind: z.string(),
+      number: z.number(),
+      state: z.string(),
+      title: z.string().catch(""),
+      author: z.string().catch(""),
+      body: z.string().catch(""),
+    }),
+  ),
 });
+export type SyncedItem = z.infer<typeof listItemsSchema>["items"][number];
 const getPullSchema = z.object({ pull: z.object({ state: z.string() }) });
 
 export function normalizeState(value: string): PrStateValue | null {
@@ -41,6 +52,8 @@ export interface GithubStateOptions {
   callRpc: CallRpc;
   /** Whether the GitHub plugin is running right now. */
   available: () => Promise<boolean>;
+  /** The state from facts of our own; null when there are none. */
+  facts?: (pr: PrRef) => Promise<PrStateValue | null>;
   now?: () => number;
   timeoutMs?: number;
 }
@@ -51,7 +64,7 @@ const FINAL_MS = 60 * 60_000;
 const FAILED_MS = 60_000;
 
 export class GithubPrState {
-  private readonly repos = new Map<string, { at: number; items: Map<number, PrStateValue> | null }>();
+  private readonly repos = new Map<string, { at: number; items: Map<number, SyncedItem> | null }>();
   private readonly pulls = new Map<string, { at: number; ttl: number; result: PrStateResult }>();
   private readonly inflight = new Map<string, Promise<PrStateResult>>();
   private readonly now: () => number;
@@ -61,7 +74,6 @@ export class GithubPrState {
   }
 
   async state(pr: PrRef): Promise<PrStateResult> {
-    if (!(await this.options.available())) return { available: false, reason: "github-plugin-not-running" };
     const cached = this.pulls.get(pr.url);
     if (cached !== undefined && this.now() - cached.at < cached.ttl) return cached.result;
     const running = this.inflight.get(pr.url);
@@ -81,7 +93,7 @@ export class GithubPrState {
   /** Forget a PR, e.g. after a quick action asked the agent to change it. */
   forget(pr: PrRef): void {
     this.pulls.delete(pr.url);
-    this.repos.delete(`${pr.owner}/${pr.repo}`.toLowerCase());
+    this.repos.delete(`pr:${pr.owner}/${pr.repo}`.toLowerCase());
   }
 
   private call<T>(method: string, input: unknown, outputSchema: z.ZodType<T>): Promise<T> {
@@ -94,18 +106,21 @@ export class GithubPrState {
     });
   }
 
-  private async synced(repo: string): Promise<Map<number, PrStateValue> | null> {
-    const key = repo.toLowerCase();
+  /** The synced list's entry for an issue or pull request, without asking GitHub. */
+  async item(kind: "pr" | "issue", repo: string, number: number): Promise<SyncedItem | null> {
+    if (!(await this.options.available())) return null;
+    return (await this.synced(kind, repo))?.get(number) ?? null;
+  }
+
+  private async synced(kind: "pr" | "issue", repo: string): Promise<Map<number, SyncedItem> | null> {
+    const key = `${kind}:${repo}`.toLowerCase();
     const cached = this.repos.get(key);
     if (cached !== undefined && this.now() - cached.at < REPO_LIST_MS) return cached.items;
-    let items: Map<number, PrStateValue> | null = null;
+    let items: Map<number, SyncedItem> | null = null;
     try {
-      const list = await this.call("listItems", { kind: "pr", repo }, listItemsSchema);
+      const list = await this.call("listItems", { kind, repo }, listItemsSchema);
       items = new Map();
-      for (const item of list.items) {
-        const state = item.kind === "pr" ? normalizeState(item.state) : null;
-        if (state !== null) items.set(item.number, state);
-      }
+      for (const item of list.items) if (item.kind === kind && normalizeState(item.state) !== null) items.set(item.number, item);
     } catch {
       items = null;
     }
@@ -116,8 +131,12 @@ export class GithubPrState {
   private async lookup(pr: PrRef): Promise<PrStateResult> {
     const repo = `${pr.owner}/${pr.repo}`;
     // The synced list first: local, so a thread full of PR cards costs no GitHub requests.
-    const fromSync = (await this.synced(repo))?.get(pr.number);
-    if (fromSync !== undefined) return { available: true, state: fromSync };
+    const synced = await this.item("pr", repo, pr.number);
+    const fromSync = synced === null ? null : normalizeState(synced.state);
+    if (fromSync !== null) return { available: true, state: fromSync };
+    const fromFacts = (await this.options.facts?.(pr).catch(() => null)) ?? null;
+    if (fromFacts !== null) return { available: true, state: fromFacts };
+    if (!(await this.options.available())) return { available: false, reason: "github-plugin-not-running" };
     // Not synced (another org's repo, an old PR): ask GitHub through the plugin's `gh`.
     const live = await this.call("getPull", { repo, number: pr.number }, getPullSchema);
     const state = normalizeState(live.pull.state);

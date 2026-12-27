@@ -19,8 +19,13 @@ type differently.
   the card also shows whether the PR is open, merged or closed, merged or
   closed PRs get no buttons, and a pill jumps to the bb thread working on
   the PR.
-- Cards for YouTube, Vimeo, Reddit, Spotify and TikTok through oEmbed, X
-  posts, npm packages through the registry, and file cards for PDFs and
+- **GitHub cards with facts** instead of a picture: state, checks, lines
+  changed and labels of a pull request or issue, whether a run passed, the
+  lines a file link points to, a release's first words.
+- **Posts on X** as posts: name, handle, the words with readable links, and
+  the post they quote.
+- Cards for YouTube, Vimeo, Reddit, Spotify and TikTok through oEmbed,
+  Apple's documentation, npm packages through the registry, and file cards for PDFs and
   images.
 
 ## How it works
@@ -30,7 +35,8 @@ through bb connect and on an iPhone. Images load from the plugin's own
 route, so nothing is hot-linked. Every request goes through an SSRF guard:
 public addresses only (checked after DNS and after every redirect), a
 timeout, a size cap and a redirect cap. Results, including failures, are
-cached in the plugin's database.
+cached in the plugin's database. GitHub alone is asked through `gh`, for
+reading only.
 
 Links that should not leave your machine never do: localhost, private
 networks, `.local` hosts, `bb://` and file links, bb thread links, bb connect
@@ -53,4 +59,5 @@ clear` refetches everything.
 ## Requirements
 
 None: no account, no API key, no external service. The bb server needs
-outbound internet access to read the pages it previews.
+outbound internet access to read the pages it previews. GitHub cards show
+facts when `gh` is signed in there, and then private repositories, too.

@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { UrlLink } from "@get-bb/plugin-sdk/app";
 import type { Preview } from "../contract";
 import { openThroughMessageLink } from "@/lib/open-link";
+import { CodeLines, GithubLine, GithubPlace, PostBody } from "@/components/rich-cards";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 
@@ -62,15 +63,21 @@ function SafeImage({ src, alt, className, style }: { src: string; alt: string; c
   );
 }
 
+function SiteIcon({ preview }: { preview: Preview }) {
+  return preview.favicon !== null ? (
+    // GitHub's mark is black, for light pages only.
+    <SafeImage src={preview.favicon} alt="" className={cn("size-4 shrink-0 rounded-[3px] object-contain", preview.github && "dark:invert")} />
+  ) : (
+    <Icon name="Globe" className="size-3.5 shrink-0" />
+  );
+}
+
 function SiteLine({ preview, className }: { preview: Preview; className?: string }) {
+  if (preview.github) return <GithubPlace github={preview.github} favicon={<SiteIcon preview={preview} />} className={className} />;
   const site = preview.siteName && preview.siteName.toLowerCase() !== preview.domain ? preview.siteName : null;
   return (
     <div className={cn("flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground", className)}>
-      {preview.favicon !== null ? (
-        <SafeImage src={preview.favicon} alt="" className="size-4 shrink-0 rounded-[3px] object-contain" />
-      ) : (
-        <Icon name="Globe" className="size-3.5 shrink-0" />
-      )}
+      <SiteIcon preview={preview} />
       {site !== null ? <span className="truncate font-medium text-foreground/80">{site}</span> : null}
       {site !== null ? <span aria-hidden="true">·</span> : null}
       <span className="truncate">{preview.domain}</span>
@@ -80,9 +87,10 @@ function SiteLine({ preview, className }: { preview: Preview; className?: string
 
 function Footer({ preview }: { preview: Preview }) {
   const parts = [
-    preview.author,
+    preview.github ? null : preview.author,
     formatDate(preview.publishedAt),
-    preview.detail,
+    preview.github && preview.kind !== "repository" ? null : preview.detail,
+    preview.github && preview.fileSize !== null ? formatBytes(preview.fileSize) : null,
     preview.kind === "file" || preview.kind === "image" ? fileLabel(preview) : null,
   ].filter((part): part is string => typeof part === "string" && part !== "");
   if (parts.length === 0) return null;
@@ -108,6 +116,35 @@ export function PreviewCard({
   const image = preview.image;
   const large = image !== null && preview.largeImage;
   const ratio = image !== null && image.width !== null && image.height !== null ? image.width / image.height : null;
+  const { github, post } = preview;
+  const picture = large ? (
+    <CardLink href={href} source={source} tabIndex={-1} aria-hidden="true" className="mt-1 block w-fit max-w-full">
+      <SafeImage
+        src={image.src}
+        alt={image.alt ?? ""}
+        className="block max-h-72 w-auto max-w-full rounded-md border border-border/60 bg-muted object-cover"
+        style={ratio !== null ? { aspectRatio: String(ratio), width: Math.min(360, image.width ?? 360) } : { maxWidth: 360 }}
+      />
+    </CardLink>
+  ) : null;
+  if (post) {
+    return (
+      <div className={cn("flex min-w-0 max-w-full flex-col gap-1.5 border-l-[3px] border-border py-0.5 pl-3 text-left not-italic", className)}>
+        <PostBody
+          preview={preview}
+          post={post}
+          site={<SiteIcon preview={preview} />}
+          link={(name) => (
+            <CardLink href={href} source={source} className="truncate text-sm font-semibold text-foreground no-underline hover:underline">
+              {name}
+            </CardLink>
+          )}
+          picture={picture}
+        />
+        <Footer preview={{ ...preview, author: null }} />
+      </div>
+    );
+  }
   return (
     <div
       className={cn(
@@ -131,16 +168,9 @@ export function PreviewCard({
             {preview.description}
           </p>
         ) : null}
-        {large ? (
-          <CardLink href={href} source={source} tabIndex={-1} aria-hidden="true" className="mt-1 block w-fit max-w-full">
-            <SafeImage
-              src={image.src}
-              alt={image.alt ?? ""}
-              className="block max-h-72 w-auto max-w-full rounded-md border border-border/60 bg-muted object-cover"
-              style={ratio !== null ? { aspectRatio: String(ratio), width: Math.min(360, image.width ?? 360) } : { maxWidth: 360 }}
-            />
-          </CardLink>
-        ) : null}
+        {preview.code ? <CodeLines code={preview.code} /> : null}
+        {picture}
+        {github ? <GithubLine preview={preview} github={github} quiet={github.type === "pull" && actions !== undefined} /> : null}
         <Footer preview={preview} />
         {actions ? <div className="mt-1">{actions}</div> : null}
       </div>
@@ -181,9 +211,14 @@ export function CompactCard({
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="line-clamp-2 text-[13px] font-medium leading-snug text-foreground [overflow-wrap:anywhere]">
-          {preview.title}
+          {preview.post ? (preview.post.text || preview.title) : preview.title}
         </span>
-        <SiteLine preview={preview} className="text-[11px]" />
+        {preview.post ? (
+          <span className="truncate text-[11px] text-muted-foreground">{preview.title}</span>
+        ) : (
+          <SiteLine preview={preview} className="text-[11px]" />
+        )}
+        {preview.github ? <GithubLine preview={preview} github={preview.github} quiet={preview.github.type === "pull" && actions !== undefined} brief /> : null}
       </div>
       {image !== null ? (
         <SafeImage src={image.src} alt="" className="size-11 shrink-0 rounded-md border border-border/60 bg-muted object-cover" />
