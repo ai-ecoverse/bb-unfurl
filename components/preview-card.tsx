@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { UrlLink } from "@get-bb/plugin-sdk/app";
 import type { Preview } from "../contract";
 import { openThroughMessageLink } from "@/lib/open-link";
-import { CodeLines, GithubLine, GithubPlace, PostBody } from "@/components/rich-cards";
+import { CodeLines, GithubLine, GithubPlace, MEDIA_WORDS, PostBody } from "@/components/rich-cards";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 
@@ -22,7 +22,7 @@ export function formatBytes(bytes: number | null): string | null {
   return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
-function formatDate(value: string | null): string | null {
+export function formatDate(value: string | null): string | null {
   if (value === null) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
@@ -88,9 +88,9 @@ function SiteLine({ preview, className }: { preview: Preview; className?: string
 function Footer({ preview }: { preview: Preview }) {
   const parts = [
     preview.github ? null : preview.author,
-    formatDate(preview.publishedAt),
-    preview.github && preview.kind !== "repository" ? null : preview.detail,
-    preview.github && preview.fileSize !== null ? formatBytes(preview.fileSize) : null,
+    preview.github ? null : formatDate(preview.publishedAt),
+    preview.github ? null : preview.detail,
+    preview.github && !preview.code && preview.fileSize !== null ? formatBytes(preview.fileSize) : null,
     preview.kind === "file" || preview.kind === "image" ? fileLabel(preview) : null,
   ].filter((part): part is string => typeof part === "string" && part !== "");
   if (parts.length === 0) return null;
@@ -141,7 +141,7 @@ export function PreviewCard({
           )}
           picture={picture}
         />
-        <Footer preview={{ ...preview, author: null }} />
+        <Footer preview={{ ...preview, author: post.media !== null && picture === null ? MEDIA_WORDS[post.media] : null }} />
       </div>
     );
   }
@@ -170,7 +170,7 @@ export function PreviewCard({
         ) : null}
         {preview.code ? <CodeLines code={preview.code} /> : null}
         {picture}
-        {github ? <GithubLine preview={preview} github={github} quiet={github.type === "pull" && actions !== undefined} /> : null}
+        {github ? <GithubLine preview={preview} github={github} date={formatDate(preview.publishedAt)} quiet={github.type === "pull" && actions !== undefined} /> : null}
         <Footer preview={preview} />
         {actions ? <div className="mt-1">{actions}</div> : null}
       </div>

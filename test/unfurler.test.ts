@@ -210,6 +210,15 @@ describe("Unfurler", () => {
     expect(p).toMatchObject({ title: "Widget", description: "The content of a Widget.", kind: "reference", detail: "WidgetKit · Protocol · iOS 14.0", image: null, code: { lines: ["protocol Widget"] } });
   });
 
+  it("mends the end that a chat left out of a link to Apple's documentation", async () => {
+    const { appleDocsUrl } = await import("../lib/apple-docs");
+    const whole = "https://developer.apple.com/tutorials/data/documentation/swiftui/view/onappear(perform:).json";
+    expect(appleDocsUrl("https://developer.apple.com/documentation/swiftui/view/onappear(perform:")).toBe(whole);
+    expect(appleDocsUrl("https://developer.apple.com/documentation/swiftui/view/onappear(perform")).toBe(whole);
+    expect(appleDocsUrl("https://developer.apple.com/documentation/swiftui/view/onappear(perform:)")).toBe(whole);
+    expect(appleDocsUrl("https://developer.apple.com/videos/play/wwdc2026/101")).toBeNull();
+  });
+
   it("reads npm packages from the registry, not the bot-walled page", async () => {
     const p = await preview("https://www.npmjs.com/package/@example-org/widget");
     expect(p).toMatchObject({ title: "@example-org/widget", description: "Build widgets from the command line.", kind: "package", detail: "v2.4.0", siteName: "npm" });

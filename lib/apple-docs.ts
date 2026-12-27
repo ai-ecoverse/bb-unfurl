@@ -11,7 +11,10 @@ export const STANDARD_PICTURES = /^https:\/\/(?:developer\.apple\.com\/tutorials
 
 export function appleDocsUrl(url: string): string | null {
   const path = PAGE.exec(url)?.[1];
-  return path === undefined ? null : `https://developer.apple.com/tutorials/data/${path.toLowerCase()}.json`;
+  if (path === undefined) return null;
+  // Chats leave the end of `…/onappear(perform:)` out of the link.
+  const whole = path.includes("(") && !path.includes(")") ? `${path.replace(/:$/, "")}:)` : path;
+  return `https://developer.apple.com/tutorials/data/${whole.toLowerCase()}.json`;
 }
 
 type Row = Record<string, unknown>;

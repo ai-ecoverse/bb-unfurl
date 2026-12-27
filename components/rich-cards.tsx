@@ -66,9 +66,8 @@ export function GithubPlace({ github, favicon, className }: { github: GithubFact
     <div className={cn("flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground", className)}>
       {favicon}
       <span className="truncate" title={github.repo}>
-        {place(github)}
+        {[place(github), github.workflow].filter(Boolean).join(" · ")}
       </span>
-      {github.workflow !== null ? <span className="truncate">· {github.workflow}</span> : null}
     </div>
   );
 }
@@ -83,7 +82,7 @@ function Fact({ icon, look, children }: { icon?: string; look?: string; children
 }
 
 /** How it stands, in one line. `quiet` leaves the state to the buttons below, which say it, too. */
-export function GithubLine({ preview, github, quiet = false, brief = false }: { preview: Preview; github: GithubFacts; quiet?: boolean; brief?: boolean }) {
+export function GithubLine({ preview, github, date = null, quiet = false, brief = false }: { preview: Preview; github: GithubFacts; date?: string | null; quiet?: boolean; brief?: boolean }) {
   const facts: ReactNode[] = [];
   if (github.state !== null && !quiet) {
     facts.push(
@@ -109,6 +108,7 @@ export function GithubLine({ preview, github, quiet = false, brief = false }: { 
     );
   }
   if (github.seconds !== null) facts.push(<Fact key="time">{duration(github.seconds)}</Fact>);
+  if (github.type === "repository" && preview.detail !== null) facts.push(<Fact key="language">{preview.detail}</Fact>);
   if (github.stars !== null) facts.push(<Fact key="stars" icon="Star">{short(github.stars)}</Fact>);
   if (github.comments !== null && github.comments > 0) facts.push(<Fact key="comments" icon="MessageSquare">{short(github.comments)}</Fact>);
   if (!brief && preview.author !== null) {
@@ -119,6 +119,7 @@ export function GithubLine({ preview, github, quiet = false, brief = false }: { 
       </Fact>,
     );
   }
+  if (date !== null) facts.push(<Fact key="date">{date}</Fact>);
   if (!brief) {
     for (const label of github.labels) {
       facts.push(
@@ -130,7 +131,7 @@ export function GithubLine({ preview, github, quiet = false, brief = false }: { 
     }
   }
   if (facts.length === 0) return null;
-  return <div className="flex max-h-9 flex-wrap items-center gap-x-2.5 gap-y-0.5 overflow-hidden text-xs text-muted-foreground">{facts}</div>;
+  return <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground">{facts}</div>;
 }
 
 export function CodeLines({ code }: { code: Code }) {
@@ -151,7 +152,7 @@ export function CodeLines({ code }: { code: Code }) {
   );
 }
 
-const MEDIA_WORDS = { photo: "Photo", video: "Video" } as const;
+export const MEDIA_WORDS = { photo: "Photo", video: "Video" } as const;
 
 export function PostBody({ preview, post, site, link, picture }: { preview: Preview; post: Post; site: ReactNode; link: (name: string) => ReactNode; picture: ReactNode }) {
   return (
@@ -173,13 +174,7 @@ export function PostBody({ preview, post, site, link, picture }: { preview: Prev
           <p className="m-0 line-clamp-3 whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{post.quote.text}</p>
         </div>
       ) : null}
-      {picture ??
-        (post.media !== null ? (
-          <div className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Icon name={post.media === "photo" ? "Image" : "Play"} className="size-3.5" aria-hidden="true" />
-            {MEDIA_WORDS[post.media]}
-          </div>
-        ) : null)}
+      {picture}
     </>
   );
 }
