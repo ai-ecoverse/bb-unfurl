@@ -13,6 +13,9 @@ import { rpcContract, type Preview, type UnfurlConfig } from "./contract.js";
 import { MIGRATIONS, UnfurlCache } from "./lib/cache.js";
 import { actionMessage, prRef } from "./lib/actions.js";
 import { activeClaims } from "./lib/claims.js";
+import { Gh, type GhRunner } from "./lib/gh.js";
+import { GithubCards, syncedPreview } from "./lib/github-facts.js";
+import { githubRef } from "./lib/github-ref.js";
 import { GITHUB_PLUGIN_ID, GithubPrState } from "./lib/github-state.js";
 import { PrThreadIndex } from "./lib/pr-threads.js";
 import { ImageProxy } from "./lib/image-proxy.js";
@@ -28,6 +31,8 @@ const PLUGIN_LIST_TTL = 60_000;
 /** Network seams; production passes none. Tests point every fetch at a local fixture server. */
 export interface PluginDeps {
   net?: NetSeams;
+  /** What stands in for `gh`. */
+  gh?: GhRunner;
 }
 
 export function createPlugin(deps: PluginDeps = {}) {
@@ -91,6 +96,13 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
         "A click tells the thread's agent which button you clicked; the agent does the merging or closing. Buttons ask for a second click to confirm.",
       default: true,
     },
+    githubFacts: {
+      type: "boolean",
+      label: "GitHub cards from facts",
+      description:
+        "Ask GitHub through the `gh` signed in on the bb server: state, checks, lines changed, labels, the linked lines of a file. It also reads your private repositories, and everyone who uses this bb sees those cards. Off, cards show the picture GitHub draws.",
+      default: true,
+    },
     githubState: {
       type: "boolean",
       label: "Pull request state from the GitHub plugin",
@@ -130,12 +142,20 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
   });
 
   let current = await settings.get();
+  const cards = new GithubCards(new Gh({ run: deps.gh }));
   const makeUnfurler = (hours: number) =>
     new Unfurler({
       cache,
       ttlMs: hours * HOUR,
       net: deps.net,
       log: (message) => bb.log.warn(message),
+      github: () => (current.githubFacts ? cards : null),
+      githubKnown: async (ref) => {
+        if (ref.type !== "pull" && ref.type !== "issue") return null;
+        const repo = `${ref.owner}/${ref.repo}`;
+        const item = await github.item(ref.type === "pull" ? "pr" : "issue", repo, ref.number);
+        return item === null ? null : syncedPreview(repo, item);
+      },
     });
   let unfurler = makeUnfurler(current.cacheHours);
   let skip = compilePatterns(current.skipPatterns);
@@ -165,6 +185,13 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
   const github = new GithubPrState({
     available: async () => current.githubState && (await runningPlugins()).includes(GITHUB_PLUGIN_ID),
     callRpc: (args) => bb.sdk.plugins.callRpc(args as never) as never,
+    facts: async (pr) => {
+      if (!current.githubFacts || !current.githubState) return null;
+      // Shares the card's answer, so a card and its buttons cost one question.
+      const outcome = await unfurler.unfurl(pr.url);
+      const state = outcome.ok ? outcome.preview.github?.state : null;
+      return state === "draft" ? "open" : state === "open" || state === "merged" || state === "closed" ? state : null;
+    },
   });
 
   const prThreads = new PrThreadIndex({
@@ -183,6 +210,7 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
       ...preview,
       image: preview.image === null ? null : { ...preview.image, src: images.src(preview.image.src) },
       favicon: preview.favicon === null ? null : images.src(preview.favicon),
+      ...(preview.avatar ? { avatar: images.src(preview.avatar) } : {}),
     };
   }
 
@@ -229,6 +257,8 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
       });
       // The agent is about to change it: the next read should not come from the cache.
       github.forget(pr);
+      const ref = githubRef(pr.url);
+      if (ref !== null) unfurler.forget(ref);
       prThreads.invalidate();
       return { delivery: sent.delivery };
     },

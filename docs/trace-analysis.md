@@ -1,5 +1,9 @@
 # Which links show up in agent chats
 
+This file has two looks at the same person's threads. The first chose which
+links get a card and where. The [second](#second-look-what-is-worth-a-card-of-its-own),
+in December 2026, chose which pages deserve a source of their own.
+
 Unfurl is tuned to the links that actually appear in one heavy user's agent
 threads. This is the analysis behind its defaults. Only aggregate numbers
 are here: the raw extracts stayed in a scratch directory and are not part of
@@ -142,6 +146,8 @@ session).
 
 ## What the plugin does with this
 
+(The second look changed what is said here of GitHub and X.)
+
 - **GitHub** (81%): OpenGraph is complete and the card images are good.
   Unfurl them. PRs and issues are also what Link Hovercards shows with live
   state, CI and review: while it runs, Unfurl leaves hover and the touch list
@@ -168,6 +174,95 @@ session).
   itself, from the response headers alone. JSON and other files get no card.
 - Fetches stop reading at `</head>`, so the typical page costs one round
   trip and a few kilobytes.
+
+## Second look: what is worth a card of its own
+
+The bb threads of ten weeks, October 19 to December 27, 2026: 40,313 links in
+27,502 messages, 8,913 distinct. A link counts once per message, and links in
+code do not count. By now there is a native app beside the web app, which
+gives every link of a message a card.
+
+Who wrote the message matters, so the columns are apart: **typed** by the
+person, **clicked** (the text of a decision card the person answered),
+**assistant**, **agents** (messages from other threads), and **automatic**
+(reminders, CI callbacks and the like). Each has the last two weeks first,
+then the eight before.
+
+| Links to | Typed | Clicked | Assistant | Agents | Automatic | All | Distinct |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **All** | 68 / 378 | 271 / 0 | 12,288 / 11,459 | 1,096 / 2,176 | 3,519 / 9,058 | 40,313 | 8,913 |
+| GitHub pull request | 4 / 28 | 270 / 0 | 9,713 / 7,306 | 309 / 440 | 2,794 / 5,076 | 25,940 | 3,661 |
+| GitHub Actions run | 0 / 134 | 0 / 0 | 595 / 1,673 | 117 / 546 | 318 / 2,110 | 5,493 | 1,895 |
+| GitHub issue | 1 / 5 | 0 / 0 | 1,108 / 1,017 | 89 / 43 | 146 / 313 | 2,722 | 822 |
+| GitHub comment | 0 / 0 | 0 / 0 | 154 / 361 | 50 / 195 | 61 / 479 | 1,300 | 332 |
+| GitHub Actions job | 2 / 40 | 0 / 0 | 105 / 150 | 80 / 128 | 70 / 230 | 805 | 418 |
+| Own sites and tools | 15 / 48 | 0 / 0 | 69 / 160 | 76 / 397 | 3 / 22 | 790 | 244 |
+| Lines of a file on GitHub | 0 / 0 | 0 / 0 | 72 / 40 | 7 / 46 | 49 / 309 | 523 | 322 |
+| GitHub release | 1 / 12 | 0 / 0 | 93 / 183 | 41 / 40 | 13 / 27 | 410 | 271 |
+| GitHub commit (also of a PR) | 0 / 4 | 0 / 0 | 21 / 140 | 1 / 2 | 10 / 244 | 422 | 246 |
+| Private network, bb itself | 1 / 1 | 0 / 0 | 51 / 97 | 12 / 51 | 6 / 42 | 261 | 99 |
+| Reserved names in tests | 0 / 2 | 0 / 0 | 0 / 1 | 31 / 128 | 0 / 6 | 168 | 109 |
+| Slack | 10 / 55 | 0 / 0 | 14 / 30 | 0 / 0 | 0 / 0 | 109 | 95 |
+| File on GitHub, no lines | 0 / 0 | 0 / 0 | 20 / 17 | 5 / 22 | 4 / 20 | 88 | 63 |
+| Documentation sites | 5 / 3 | 0 / 0 | 14 / 25 | 3 / 5 | 6 / 26 | 87 | 57 |
+| GitHub repository | 4 / 6 | 0 / 0 | 42 / 25 | 4 / 1 | 1 / 2 | 85 | 66 |
+| Apple's documentation | 2 / 0 | 0 / 0 | 27 / 9 | 0 / 4 | 6 / 4 | 52 | 41 |
+| File of a GitHub release | 0 / 0 | 0 / 0 | 6 / 8 | 26 / 1 | 6 / 1 | 48 | 22 |
+| Sign-in pages | 0 / 0 | 0 / 0 | 19 / 2 | 0 / 22 | 0 / 3 | 46 | 16 |
+| GitHub comparison | 0 / 0 | 0 / 0 | 0 / 15 | 0 / 13 | 0 / 8 | 36 | 11 |
+| Hugging Face | 2 / 0 | 0 / 0 | 20 / 9 | 0 / 0 | 3 / 0 | 34 | 24 |
+| npm | 0 / 0 | 0 / 0 | 3 / 24 | 0 / 2 | 3 / 0 | 32 | 17 |
+| Post on X | 4 / 1 | 0 / 0 | 0 / 25 | 0 / 0 | 0 / 0 | 30 | 30 |
+| Folder or branch on GitHub | 1 / 0 | 0 / 0 | 14 / 5 | 0 / 0 | 3 / 3 | 26 | 18 |
+| Rest of GitHub (lists, settings, discussions, gists, people) | 2 / 6 | 1 / 0 | 49 / 20 | 11 / 18 | 13 / 18 | 138 | 40 |
+| Everything else | 14 / 33 | 0 / 0 | 79 / 117 | 234 / 72 | 4 / 115 | 668 | 290 |
+
+GitHub is 94% of it. Of the links the person typed in the last two weeks,
+four of 68 were posts on X, as many as pull requests or repositories.
+
+### What each got until now
+
+From the plugin's own cache (103 previews) and 42 links tried once:
+
+| Kind | Card until 0.2 |
+| --- | --- |
+| Everything on GitHub | the picture GitHub draws for every page, with title and the first words; no state, no checks, and for a file its name instead of its lines. The app leaves the picture away for pull requests |
+| Private repository | none (404 without a session) |
+| Post on X | the title "X" and the words without line breaks, no name. X no longer gives a bot any tags. The app took a photo of the login page |
+| Apple's documentation | title and summary, often with one standard picture for all pages |
+| Hugging Face, documentation, blogs | good: a picture of their own, title and summary |
+| npm | good since the registry is asked |
+| Slack, sign-in pages, private network | none, and rightly |
+
+### Where the list was cut
+
+Pull requests, runs, issues, comments, jobs, files, releases, commits and
+repositories now come as facts from GitHub (`lib/github-facts.ts`), posts on X
+from oEmbed (`lib/tweets.ts`), and Apple's documentation from the data its
+pages are drawn from (`lib/apple-docs.ts`).
+
+That is where it stops. GitHub comparisons, folders, discussions, gists,
+people and lists are 200 links of 40,313, and their pages' own card serves.
+Hugging Face, npm and the documentation sites are fine as they are. Own
+tools and Slack are the largest group left, but they are behind a login. The
+rest is a long tail in which no site has ten distinct pages a month.
+
+### Sources for posts on X
+
+| Source | What came back in December 2026 |
+| --- | --- |
+| `publish.x.com/oembed` | 200: name, handle, words, date. 404 for a deleted post. No account's picture, no photos; a post ends in a `pic.twitter.com` stub where it has some. Long posts are cut |
+| `cdn.syndication.twimg.com/tweet-result`, behind embedded posts and `react-tweet` | 403 for this plugin's User-Agent, with the token and features the embeds send |
+| The page itself | 200 without any tags; the title is "X" |
+
+So it is oEmbed. `t.co` names the target of its links in a redirect, which
+turns stubs into readable links and shows which post is quoted.
+
+### Asking GitHub
+
+Fifteen or twenty cards that show at once are one GraphQL request, which
+costs one of the 5,000 points an hour. Runs, jobs and comments cost one each.
+At the rate of these ten weeks those are some 40 distinct ones a day.
 
 ## Reproducing
 

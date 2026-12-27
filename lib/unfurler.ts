@@ -2,6 +2,9 @@
 import type { Preview } from "../contract.js";
 import { UnfurlCache } from "./cache.js";
 import { decodeHtml, parseHtml, cleanText, TITLE_MAX, DESCRIPTION_MAX, type PageMeta } from "./metadata.js";
+import { STANDARD_PICTURES, appleDocsUrl, parseAppleDocs } from "./apple-docs.js";
+import { GhUnavailable, type GithubCards } from "./github-facts.js";
+import { githubKey, githubRef, type GithubRef } from "./github-ref.js";
 import { FetchRefused, safeFetch, type SafeFetchOptions, type SafeResponse } from "./net/safe-fetch.js";
 import {
   npmPackageFor,
@@ -12,14 +15,11 @@ import {
   parseOembed,
   type OembedData,
 } from "./providers.js";
+import { domainOf, emptyPreview, type StoredPreview, type TimedPreview } from "./preview.js";
+import { isX, postId, postPreview, postRequestUrl } from "./tweets.js";
 import { checkUrl, type PolicyOptions } from "./url-policy.js";
 
-/**
- * A preview as cached: image and favicon hold the source URLs. The server
- * swaps them for signed same-origin proxy URLs on the way out, so the cache
- * never stores anything tied to one install.
- */
-export type StoredPreview = Preview;
+export type { StoredPreview };
 
 export type UnfurlOutcome = { ok: true; preview: StoredPreview } | { ok: false; reason: string };
 
@@ -33,6 +33,10 @@ export interface UnfurlerOptions {
   /** Network seams for tests. */
   net?: Net;
   log?: (message: string) => void;
+  /** Facts about GitHub links; null, or none, reads their pages like any other. */
+  github?: () => GithubCards | null;
+  /** What is already known of a GitHub link when GitHub cannot be asked. */
+  githubKnown?: (ref: GithubRef) => Promise<StoredPreview | null>;
   /** Page deadline; oEmbed and registry calls get the same. */
   timeoutMs?: number;
 }
@@ -44,10 +48,12 @@ const HEAD_END = /<\/head\s*>|<body[\s>]/i;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+/** A GitHub card, or none, from elsewhere while `gh` cannot be asked. */
+const UNASKED_MS = 5 * MINUTE;
 
 /** How long to remember that a URL has no preview. Pages that will never work are asked rarely. */
 export function failureTtl(reason: string): number {
-  if (reason === "timeout" || reason === "network" || reason === "dns" || /^http-(408|425|429|5\d\d)$/.test(reason)) {
+  if (reason === "post-unavailable" || reason === "timeout" || reason === "network" || reason === "dns" || /^http-(408|425|429|5\d\d)$/.test(reason)) {
     return 15 * MINUTE;
   }
   return 24 * HOUR;
@@ -55,14 +61,6 @@ export function failureTtl(reason: string): number {
 
 function isHtml(type: string): boolean {
   return type === "text/html" || type === "application/xhtml+xml" || type === "";
-}
-
-function domainOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./i, "").toLowerCase();
-  } catch {
-    return url;
-  }
 }
 
 function fileName(url: string): string {
@@ -99,26 +97,6 @@ function kindFor(meta: PageMeta, url: string): Preview["kind"] {
   return "page";
 }
 
-function emptyPreview(url: string, title: string): StoredPreview {
-  return {
-    url,
-    domain: domainOf(url),
-    title,
-    description: null,
-    siteName: null,
-    author: null,
-    kind: "page",
-    image: null,
-    largeImage: false,
-    favicon: null,
-    themeColor: null,
-    publishedAt: null,
-    fileSize: null,
-    mediaType: null,
-    detail: null,
-  };
-}
-
 export class Unfurler {
   private readonly inflight = new Map<string, Promise<UnfurlOutcome>>();
   private readonly timeoutMs: number;
@@ -131,11 +109,20 @@ export class Unfurler {
   async unfurl(href: string, policy: PolicyOptions = {}): Promise<UnfurlOutcome> {
     const verdict = checkUrl(href, { allowedPorts: this.options.net?.allowedPorts, ...policy });
     if (!verdict.ok) return { ok: false, reason: verdict.reason };
-    const cached = this.options.cache.preview(verdict.key);
+    const ref = this.options.github?.() == null ? null : githubRef(verdict.url);
+    const key = ref === null ? verdict.key : githubKey(ref);
+    const cached = this.options.cache.preview(key);
     if (cached !== null) return cached.ok ? { ok: true, preview: cached.data } : { ok: false, reason: cached.reason };
-    const running = this.inflight.get(verdict.key);
+    const running = this.inflight.get(key);
     if (running !== undefined) return running;
-    const work = this.resolve(verdict.url)
+    let ttlMs: number | null = null;
+    const work = (ref === null ? Promise.resolve({ asked: true, timed: null }) : this.facts(ref))
+      .then(async ({ asked, timed }): Promise<UnfurlOutcome> => {
+        if (!asked) ttlMs = UNASKED_MS;
+        if (timed === null) return this.resolve(verdict.url);
+        ttlMs = timed.ttlMs;
+        return { ok: true, preview: timed.preview };
+      })
       .catch((error: unknown): UnfurlOutcome => {
         if (error instanceof FetchRefused) return { ok: false, reason: error.code };
         this.options.log?.(`unfurl ${verdict.url} failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -143,15 +130,53 @@ export class Unfurler {
       })
       .then((outcome) => {
         this.options.cache.storePreview(
-          verdict.key,
+          key,
           outcome.ok ? { ok: true, data: outcome.preview } : { ok: false, reason: outcome.reason },
-          outcome.ok ? this.options.ttlMs : failureTtl(outcome.reason),
+          ttlMs ?? (outcome.ok ? this.options.ttlMs : failureTtl(outcome.reason)),
         );
         return outcome;
       })
-      .finally(() => this.inflight.delete(verdict.key));
-    this.inflight.set(verdict.key, work);
+      .finally(() => this.inflight.delete(key));
+    this.inflight.set(key, work);
     return work;
+  }
+
+  /** Forget a GitHub link, e.g. after a quick action asked the agent to change it. */
+  forget(ref: GithubRef): void {
+    this.options.cache.dropPreview(githubKey(ref));
+  }
+
+  /** `asked` is false when GitHub could not be: what comes instead is only good for a few minutes. */
+  private async facts(ref: GithubRef): Promise<{ asked: boolean; timed: TimedPreview | null }> {
+    try {
+      return { asked: true, timed: (await this.options.github?.()?.preview(ref)) ?? null };
+    } catch (error) {
+      if (!(error instanceof GhUnavailable)) throw error;
+      const known = (await this.options.githubKnown?.(ref).catch(() => null)) ?? null;
+      return { asked: false, timed: known === null ? null : { preview: known, ttlMs: UNASKED_MS } };
+    }
+  }
+
+  private async post(url: string, id: string): Promise<UnfurlOutcome> {
+    let status = 0;
+    try {
+      const preview = await postPreview(url, id, {
+        oembed: async (which) => {
+          const response = await this.fetch(postRequestUrl(which), { accept: "application/json", maxBytes: JSON_MAX_BYTES });
+          if (which === id) status = response.status;
+          if (response.status !== 200) throw new FetchRefused("network", `http-${response.status}`);
+          return JSON.parse(response.body.toString("utf8")) as unknown;
+        },
+        target: async (stub) => {
+          const response = await this.fetch(stub.replace(/^http:/i, "https:"), { accept: HTML_ACCEPT, maxBytes: 1, maxRedirects: 0, stopAtRedirect: true });
+          return response.redirects[0] ?? null;
+        },
+      });
+      if (preview !== null) return { ok: true, preview };
+    } catch {
+      // Deleted or protected; anything else may pass.
+    }
+    return { ok: false, reason: [403, 404, 410].includes(status) ? "post-gone" : "post-unavailable" };
   }
 
   private fetch(url: string, options: Omit<SafeFetchOptions, keyof Net | "timeoutMs" | "maxRedirects"> & { maxRedirects?: number }) {
@@ -189,6 +214,15 @@ export class Unfurler {
     const npm = npmPackageFor(url);
     if (npm !== null) {
       const preview = await this.npm(url, npm).catch(() => null);
+      if (preview !== null) return { ok: true, preview };
+    }
+
+    const post = postId(url);
+    if (post !== null) return this.post(url, post);
+
+    const docs = appleDocsUrl(url);
+    if (docs !== null) {
+      const preview = await this.json(docs).then((json) => parseAppleDocs(url, json), () => null);
       if (preview !== null) return { ok: true, preview };
     }
 
@@ -242,7 +276,9 @@ export class Unfurler {
 
     const html = decodeHtml(response.body, response.charset);
     const meta = await parseHtml(html, response.url);
-    if (isLoginWall(url, response, meta.title)) return { ok: false, reason: "login-wall" };
+    if (isLoginWall(url, response, meta.title) || (isX(response.url) && (meta.title === null || meta.title === "X"))) return { ok: false, reason: "login-wall" };
+
+    if (meta.image !== null && STANDARD_PICTURES.test(meta.image.url)) meta.image = null;
 
     let extra: OembedData | null = null;
     const thin = meta.image === null || meta.description === null;
@@ -261,7 +297,7 @@ export class Unfurler {
         description: meta.description ?? cleanText(extra?.text, DESCRIPTION_MAX),
         siteName: meta.siteName ?? cleanText(extra?.providerName, 80),
         author: meta.author ?? cleanText(extra?.authorName, 120),
-        kind: provider?.name === "X" ? "post" : kindFor(meta, meta.url),
+        kind: kindFor(meta, meta.url),
         image: image === null ? null : { src: image.url, width: image.width, height: image.height, alt: image.alt },
         largeImage: meta.image !== null ? meta.largeImage : image !== null,
         favicon: meta.favicon,
@@ -282,7 +318,7 @@ export class Unfurler {
       description: data.title !== null ? cleanText(data.text, DESCRIPTION_MAX) : null,
       siteName: cleanText(data.providerName, 80) ?? providerName,
       author: cleanText(data.authorName, 120),
-      kind: data.type === "video" ? "video" : providerName === "X" || providerName === "Reddit" ? "post" : "page",
+      kind: data.type === "video" ? "video" : providerName === "Reddit" ? "post" : "page",
       image: data.thumbnail ? { src: data.thumbnail.url, width: data.thumbnail.width, height: data.thumbnail.height, alt: null } : null,
       largeImage: data.thumbnail !== null,
       favicon: `${origin}/favicon.ico`,

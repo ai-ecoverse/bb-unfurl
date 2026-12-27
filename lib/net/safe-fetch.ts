@@ -62,6 +62,8 @@ export interface SafeFetchOptions {
    * front, so a marker split across chunks is still found.
    */
   enough?: (recent: Buffer) => boolean;
+  /** Return a redirect instead of following it: `redirects` has where it leads. */
+  stopAtRedirect?: boolean;
   /** Whether to download the body for this media type; false returns after the headers. */
   wantBody?: (contentType: string, status: number) => boolean;
   // Test seams; production uses the defaults.
@@ -271,6 +273,15 @@ export async function safeFetch(input: string, options: SafeFetchOptions): Promi
     const location = hop.headers.location;
     if (REDIRECTS.has(hop.status) && typeof location === "string" && location !== "") {
       hop.response.destroy();
+      if (options.stopAtRedirect) {
+        let to: string;
+        try {
+          to = new URL(location, url).toString();
+        } catch {
+          throw new FetchRefused("bad-redirect", "redirect to an invalid URL");
+        }
+        return { url: url.toString(), status: hop.status, headers: hop.headers, contentType: "", charset: null, body: Buffer.alloc(0), truncated: true, declaredLength: null, redirects: [to] };
+      }
       if (redirects.length >= options.maxRedirects) {
         throw new FetchRefused("too-many-redirects", `more than ${options.maxRedirects} redirects`);
       }

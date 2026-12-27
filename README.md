@@ -71,12 +71,39 @@ the URL policy and your skip patterns: links in code, linked images and
 skipped links do not count, and a link repeated three times is still one
 link. Touch screens keep the compact list instead.
 
+### GitHub
+
+Most links in agent chats go to GitHub, and the picture GitHub draws for each
+page says less than the page. So these cards show facts:
+
+| Link to | Card |
+| --- | --- |
+| Pull request, issue | number, title, first words, state, checks, lines added and removed, comments, author, labels |
+| Comment, review | what it says and who wrote it, under the title it belongs to |
+| Actions run, job | whether it passed, how long it took, workflow and branch, the step that failed |
+| File | the lines the link points to, or the first ones |
+| Commit | message, checks, lines, author |
+| Release, or a file of it | its first words, or the file's size |
+| Repository | description, language, stars |
+
+![GitHub cards](docs/screenshots/github-cards.png)
+
+They come from GitHub's API through the `gh` that is signed in on the bb
+server, so private repositories have cards, too, for everyone who uses that
+bb. Cards that show at the same time share one request. Answers are kept for
+minutes while something can still change, and for days once it is merged,
+closed or over. The plugin allows itself 240 requests an hour (GitHub allows
+the account 5,000) and pauses when little of the account's limit is left.
+Without `gh`, over that budget, or with `githubFacts` off, a card shows what
+bb's GitHub plugin has synced, or else the page's own metadata.
+
 ### Sites that say little to bots
 
 | Site | What Unfurl asks instead |
 | --- | --- |
 | YouTube, Vimeo, Reddit, Spotify, TikTok | oEmbed, without loading the page |
-| X / Twitter | OpenGraph (served to bots), oEmbed when the page refuses |
+| X / Twitter | oEmbed: name, handle, words with readable links, a quoted post, the date. A deleted or protected post gets no card |
+| Apple's developer documentation | the data its pages are drawn from: summary, declaration, platform |
 | npm package pages | the registry's JSON API (the page has a bot challenge) |
 | Any page advertising `application/json+oembed` | that endpoint, when the page lacks an image or description |
 | PDFs and images | a file card from the response headers (name, type, size) or the image itself |
@@ -121,15 +148,15 @@ github`) is running, Unfurl asks it for each pull request card's state:
 The state comes from the GitHub plugin's synced list of pull requests for
 your projects' repositories, read locally, so a thread full of PR cards
 costs no GitHub requests. A PR it does not sync is looked up once through
-its `gh` login. Open PRs are re-read after a minute, and right after a quick
+its `gh` login (or comes from the card's own facts). Open PRs are re-read after a minute, and right after a quick
 action.
 
 The owning thread comes from bb's **GitHub PR Status** plugin (the pull
 request of each thread's worktree branch) and from the threads the GitHub
 plugin started for a PR. Unarchived threads only. That index is rebuilt in
 the background at most every five minutes; the first build after bb starts
-can take half a minute, and the pills appear when it is done. Without the GitHub plugin, or when a lookup fails, cards look and
-work as before. The GitHub plugin's methods are not a published API yet, so
+can take half a minute, and the pills appear when it is done. Without the
+GitHub plugin the state comes from the card's facts, and there are no pills. The GitHub plugin's methods are not a published API yet, so
 this degrades quietly if they change. Turn it off with `githubState`.
 
 ![Pull request state and the owning thread](docs/screenshots/pr-thread-jump.png)
@@ -179,8 +206,12 @@ The server does all fetching, because of CORS, bb connect and phones:
   a sandboxing CSP. Same-origin images work through bb connect and on
   phones: no mixed content, no third-party cookies or referrers, no hotlink
   protection.
+- **GitHub's API** (`lib/gh.ts`) is the one thing not asked through that
+  guard: `gh` runs without a shell, for `github.com` only, and only reads.
+  Owner, repository, number, tag and path are validated and passed as
+  variables.
 - **Cache:** the plugin's SQLite database keeps previews (24 hours by
-  default), failures (15 minutes for timeouts and 5xx, 24 hours for 4xx,
+  default; GitHub's as long as they stay true), failures (15 minutes for timeouts and 5xx, 24 hours for 4xx,
   login walls and pages without metadata), and images (7 days, at most
   128 MiB, least recently shown dropped first). An hourly schedule prunes it.
 
@@ -198,6 +229,7 @@ The server does all fetching, because of CORS, bb connect and phones:
 | `maxCompact` | 4 | Compact cards per message |
 | `skipPatterns` | empty | One per line: a host (`*.corp.example.com`), a URL prefix without the scheme (`github.com/*/pull/*`), or `/regex/` |
 | `prActions` | on | Merge and Close buttons on pull request cards |
+| `githubFacts` | on | GitHub cards from facts, through the bb server's `gh` |
 | `githubState` | on | Pull request state and owning threads from bb's GitHub plugins, when they run |
 | `respectOtherPlugins` | on | Leave GitHub/Linear hover to Link Hovercards while it runs |
 | `cacheHours` | 24 | How long a preview is kept |
@@ -216,7 +248,7 @@ bb unfurl cache clear
 
 ```sh
 npm install
-npm test              # vitest: policy, DOM scanning, SSRF guard, parsers, server
+npm test              # vitest: policy, DOM scanning, SSRF guard, parsers, GitHub, server
 npm run typecheck
 bb plugin install .   # once
 bb plugin dev         # rebuild and reload on save
@@ -232,8 +264,11 @@ shapes, with every name, host and ID replaced by a placeholder.
 - Pages that render their metadata with JavaScript (some single-page apps,
   private Notion pages) have nothing to read without a browser and get no
   card.
-- Private GitHub repositories answer 404 to a server without a session; those
-  links stay plain.
+- X does not tell other sites a post's photos or the account's picture
+  without a key, so a card says "Photo" and shows a letter. Long posts are
+  cut where X cuts them.
+- Private GitHub repositories need a `gh` that may read them; without it
+  those links stay plain.
 - Cards appear once their metadata arrives, so a message can grow a little
   after it first renders. Cached previews render at once.
 

@@ -19,6 +19,11 @@ afterEach(async () => {
   dispose = null;
 });
 
+/** No GitHub unless a test brings one. */
+let gh: (args: string[]) => Promise<{ stdout: string; failed: boolean }> = async () => {
+  throw new Error("no gh");
+};
+
 async function host(
   settings: Record<string, string | number | boolean> = {},
   running: string[] = [],
@@ -39,7 +44,7 @@ async function host(
       },
     },
   });
-  await createPlugin({ net: server.net })(bb);
+  await createPlugin({ net: server.net, gh })(bb);
   dispose = () => harness.lifecycle.dispose();
   return harness;
 }
@@ -58,6 +63,31 @@ describe("server", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/png");
     expect(Buffer.from(await response.arrayBuffer())).toEqual(site("image.png"));
+  });
+
+  it("shows a pull request from facts, its author's picture through the image route, and its state without the GitHub plugin", async () => {
+    let asked = 0;
+    const none = gh;
+    gh = async () => {
+      asked++;
+      const item = { __typename: "PullRequest", number: 7, title: "Fix it", state: "MERGED", author: { login: "example-user", avatarUrl: "https://avatars.githubusercontent.com/u/1" } };
+      return { stdout: JSON.stringify({ data: { r0: { nameWithOwner: "example-org/widget", issueOrPullRequest: item } } }), failed: false };
+    };
+    const url = "https://github.com/example-org/widget/pull/7";
+    try {
+      const harness = await host();
+      const [result, state] = await Promise.all([harness.behavior.callRpc("unfurl", { url }), harness.behavior.callRpc("prState", { url })]);
+      expect(result).toMatchObject({ ok: true, preview: { title: "Fix it", github: { state: "merged" } } });
+      expect((result as Extract<UnfurlResult, { ok: true }>).preview.avatar).toMatch(/^\/api\/v1\/plugins\/unfurl\/http\/img\?u=/);
+      expect(state).toMatchObject({ state: "merged" });
+      expect(asked).toBe(1);
+      await dispose?.();
+      const off = await host({ githubFacts: false });
+      await off.behavior.callRpc("unfurl", { url });
+      expect(asked).toBe(1);
+    } finally {
+      gh = none;
+    }
   });
 
   it("re-applies the URL policy to whatever the browser sends", async () => {

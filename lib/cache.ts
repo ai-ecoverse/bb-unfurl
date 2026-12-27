@@ -26,6 +26,9 @@ export const MIGRATIONS = [
    )`,
   `CREATE INDEX IF NOT EXISTS images_expires ON images (expires_at)`,
   `CREATE INDEX IF NOT EXISTS images_used ON images (used_at)`,
+  // 0.3 asks other sources for these: the cards kept from their pages are poorer.
+  `DELETE FROM previews WHERE key LIKE 'https://github.com/%' OR key LIKE 'https://www.github.com/%'
+     OR key LIKE 'https://x.com/%' OR key LIKE 'https://twitter.com/%' OR key LIKE 'https://developer.apple.com/%'`,
 ];
 
 export type CachedPreview<T> =
@@ -94,6 +97,10 @@ export class UnfurlCache<T> {
       fetchedAt: now,
       expiresAt: now + ttlMs,
     });
+  }
+
+  dropPreview(key: string): void {
+    this.db.prepare("DELETE FROM previews WHERE key = ?").run(key);
   }
 
   image(key: string): CachedImage | null {

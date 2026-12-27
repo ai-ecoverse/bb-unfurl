@@ -16,7 +16,6 @@ beforeAll(async () => {
   server.file("docs.example-docs.dev/guide/install", "docs-no-image.html", "text/html; charset=utf-8");
   server.file("docs.example-docs.dev/long", "long-meta.html", "text/html");
   server.file("cafe.example-food.dev/", "latin1.html", "text/html");
-  server.file("x.com/example_user/status/2126516146522210459", "x-status.html", "text/html");
   server.file("cdn.example-files.dev/reports/q3-report.pdf", "report.pdf", "application/pdf");
   server.file("cdn.example-files.dev/shots/before.png", "image.png", "image/png");
   server.file("api.example-service.dev/v1/data.json", "data.json", "application/json");
@@ -25,16 +24,57 @@ beforeAll(async () => {
   server.file("video.example-media.dev/oembed", "discovered-oembed.json", "application/json");
   server.file("www.youtube.com/oembed", "youtube-oembed.json", "application/json");
   server.file("www.reddit.com/oembed", "reddit-oembed.json", "application/json");
-  server.file("publish.twitter.com/oembed", "x-oembed.json", "application/json");
+  server.route("publish.x.com/oembed", (request, res) => {
+    const id = /status%2F(\d+)/.exec(request.url ?? "")?.[1];
+    const words: Record<string, string> = {
+      "2126516146522210459":
+        'Shipping the new widget CLI today.<br>Cold builds are 40% faster &amp; the CLI is <a href="https://x.com/hashtag/new?src=hash">#new</a>: <a href="https://t.co/guide">https://t.co/guide</a> <a href="https://t.co/quoted">https://t.co/quoted</a> <a href="https://t.co/photo">pic.twitter.com/photo</a>',
+      "2126516146522210000": 'Coming soon <a href="https://t.co/lost">https://t.co/lost</a>',
+    };
+    const text = words[id ?? ""];
+    const status = text !== undefined ? 200 : id === "3" ? 403 : id === "5" ? 503 : 404;
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(
+      text === undefined
+        ? "{}"
+        : JSON.stringify({
+            url: `https://x.com/example_user/status/${id}`,
+            author_name: "Example User",
+            author_url: "https://x.com/example_user",
+            html: `<blockquote class="twitter-tweet"><p lang="en" dir="ltr">${text}</p>&mdash; Example User (@example_user) <a href="https://x.com/example_user/status/${id}">November 18, 2026</a></blockquote>`,
+          }),
+    );
+  });
+  const stubs: Record<string, string> = {
+    guide: "https://www.example-docs.dev/guides/widget/?utm_source=x",
+    quoted: "https://twitter.com/example_user/status/2126516146522210000",
+    photo: "https://twitter.com/example_user/status/2126516146522210459/photo/1",
+  };
+  for (const [stub, to] of Object.entries(stubs)) {
+    server.route(`t.co/${stub}`, (_req, res) => {
+      res.writeHead(301, { location: to });
+      res.end();
+    });
+  }
+  server.route("x.com/example_user", (_req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end("<html><head><title>X</title></head></html>");
+  });
+  server.route("developer.apple.com/tutorials/data/documentation/widgetkit/widget.json", (_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        abstract: [{ type: "text", text: "The content of a " }, { type: "codeVoice", code: "Widget" }, { type: "text", text: "." }],
+        metadata: { title: "Widget", roleHeading: "Protocol", modules: [{ name: "WidgetKit" }], platforms: [{ name: "iOS", introducedAt: "14.0" }] },
+        primaryContentSections: [{ kind: "declarations", declarations: [{ tokens: [{ kind: "keyword", text: "protocol" }, { kind: "text", text: " Widget" }] }] }],
+      }),
+    );
+  });
   server.file("registry.npmjs.org/@example-org/widget/latest", "npm-registry.json", "application/json");
   server.file("accounts.example-idp.dev/signin", "login-wall.html", "text/html");
   server.route("docs.example-private.dev/d/abc", (_req, res) => {
     res.writeHead(302, { location: "https://accounts.example-idp.dev/signin?continue=x" });
     res.end();
-  });
-  server.route("x.com/example_user/status/1", (_req, res) => {
-    res.writeHead(403, { "content-type": "text/html" });
-    res.end("blocked");
   });
   server.route("gone.example-news.dev/post", (_req, res) => {
     res.writeHead(410, { "content-type": "text/html" });
@@ -136,13 +176,47 @@ describe("Unfurler", () => {
     expect(server.hits.some((hit) => hit.startsWith("www.reddit.com/r/"))).toBe(false);
   });
 
-  it("reads X from OpenGraph, and from oEmbed when the page refuses", async () => {
-    const fromPage = await preview("https://x.com/example_user/status/2126516146522210459");
-    expect(fromPage.kind).toBe("post");
-    expect(fromPage.description).toBe("Shipping the new widget CLI today. Cold builds are 40% faster.");
-    const fromOembed = await preview("https://x.com/example_user/status/1");
-    expect(fromOembed.description ?? fromOembed.title).toMatch(/^Shipping the new widget CLI today\. Cold builds are 40% faster & the CLI is new\./);
-    expect(fromOembed.author).toBe("Example User");
+  it("reads a post from oEmbed: words with readable links, what it has attached, what it quotes", async () => {
+    const p = await preview("https://twitter.com/example_user/status/2126516146522210459?s=20");
+    expect(p).toMatchObject({
+      url: "https://x.com/example_user/status/2126516146522210459",
+      title: "Example User (@example_user)",
+      kind: "tweet",
+      siteName: "X",
+      image: null,
+      publishedAt: "2026-11-18T00:00:00.000Z",
+      post: {
+        name: "Example User",
+        handle: "@example_user",
+        text: "Shipping the new widget CLI today.\nCold builds are 40% faster & the CLI is #new: example-docs.dev/guides/widget",
+        media: "photo",
+        quote: { name: "Example User", handle: "@example_user", text: "Coming soon" },
+      },
+    });
+    // t.co says where a link leads; nobody goes there, and X's page is not asked.
+    expect(server.hits.some((hit) => /^(x\.com|twitter\.com|www\.example-docs)/.test(hit))).toBe(false);
+  });
+
+  it("gives a post that is gone or protected no card, and asks again soon when X does not answer", async () => {
+    expect(await unfurler.unfurl("https://x.com/example_user/status/1")).toEqual({ ok: false, reason: "post-gone" });
+    expect(await unfurler.unfurl("https://x.com/example_user/status/3")).toEqual({ ok: false, reason: "post-gone" });
+    expect(await unfurler.unfurl("https://x.com/example_user/status/5")).toEqual({ ok: false, reason: "post-unavailable" });
+    expect(failureTtl("post-unavailable")).toBeLessThan(failureTtl("post-gone"));
+    expect(await unfurler.unfurl("https://x.com/example_user")).toEqual({ ok: false, reason: "login-wall" });
+  });
+
+  it("reads Apple's documentation from the data its pages are drawn from", async () => {
+    const p = await preview("https://developer.apple.com/documentation/WidgetKit/Widget/");
+    expect(p).toMatchObject({ title: "Widget", description: "The content of a Widget.", kind: "reference", detail: "WidgetKit · Protocol · iOS 14.0", image: null, code: { lines: ["protocol Widget"] } });
+  });
+
+  it("mends the end that a chat left out of a link to Apple's documentation", async () => {
+    const { appleDocsUrl } = await import("../lib/apple-docs");
+    const whole = "https://developer.apple.com/tutorials/data/documentation/swiftui/view/onappear(perform:).json";
+    expect(appleDocsUrl("https://developer.apple.com/documentation/swiftui/view/onappear(perform:")).toBe(whole);
+    expect(appleDocsUrl("https://developer.apple.com/documentation/swiftui/view/onappear(perform")).toBe(whole);
+    expect(appleDocsUrl("https://developer.apple.com/documentation/swiftui/view/onappear(perform:)")).toBe(whole);
+    expect(appleDocsUrl("https://developer.apple.com/videos/play/wwdc2026/101")).toBeNull();
   });
 
   it("reads npm packages from the registry, not the bot-walled page", async () => {

@@ -21,6 +21,10 @@ a message changes, and there is no directive to emit.
   URLs that carry tokens, nor hosts that are always behind a login (Slack,
   Jira, SharePoint, …).
 - No metadata means no card: the plain link stays.
+- Links to GitHub get cards with facts through the server's `gh`: state and
+  checks of a pull request, how a run went, the lines a file link points to
+  (`#L10-L20`), a comment's words (`#issuecomment-…`). Link to exactly the
+  lines or the comment you mean.
 
 When you want the user to see a preview of a page, make it the message's
 only link, or put its URL on its own line. Put at most three standalone
@@ -42,9 +46,8 @@ as if they had typed it; the user confirmed the click. Nothing happened on
 GitHub when they clicked, so do not look for a merge or a failed click there:
 merging or closing is your job. Check what you
 normally check first (state, CI, review, merge queue) and say so when the PR
-is already merged or closed, or cannot be merged yet. (With bb's GitHub
-plugin installed, merged and closed PRs show no buttons, but the state can
-be up to a minute old.) The message names the
+is already merged or closed, or cannot be merged yet. (Merged and closed PRs show no buttons, but the state can
+be a few minutes old.) The message names the
 PR exactly; never act on a different one.
 
 ## Commands
@@ -65,4 +68,4 @@ bb unfurl cache clear        # refetch every link the next time it shows
 `bb plugin config unfurl` shows them: inline cards, hover cards, touch
 cards, the per-message caps, `skipPatterns` (one host, URL prefix or
 `/regex/` per line), `respectOtherPlugins` (leave GitHub and Linear hover
-to Link Hovercards while it runs) and `cacheHours`.
+to Link Hovercards while it runs), `githubFacts` and `cacheHours`.

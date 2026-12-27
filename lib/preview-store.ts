@@ -18,7 +18,9 @@ interface Entry<T> {
 /** How long an answer stays good in this window before `request` asks again. */
 export type FreshFor<T> = (result: T) => number;
 
-const previewFreshFor: FreshFor<UnfurlResult> = (result) => (result.ok ? Number.POSITIVE_INFINITY : RETRY_FAILED_MS);
+/** What can still change says when to ask again; the card is asked for again when it next shows. */
+const previewFreshFor: FreshFor<UnfurlResult> = (result) =>
+  result.ok ? (result.preview.refreshAfter ? result.preview.refreshAfter * 1000 : Number.POSITIVE_INFINITY) : RETRY_FAILED_MS;
 
 export class KeyedStore<T> {
   private readonly entries = new Map<string, Entry<T>>();
@@ -87,7 +89,7 @@ export class KeyedStore<T> {
   }
 }
 
-/** Previews: a card never expires within a window; a failure is retried after ten minutes. */
+/** Previews: a card expires within a window only when it says so; a failure is retried after ten minutes. */
 export class PreviewStore extends KeyedStore<UnfurlResult> {
   constructor(fetcher: (url: string) => Promise<UnfurlResult>) {
     super(fetcher, previewFreshFor, (cause) => ({ ok: false, reason: cause instanceof Error ? cause.message : "error" }));

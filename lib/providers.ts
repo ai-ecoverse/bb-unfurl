@@ -2,8 +2,9 @@
 //
 // YouTube's watch page buries its meta tags behind half a megabyte of
 // script, and Reddit answers bots with an empty shell: both have oEmbed.
-// X serves OpenGraph to bots, with oEmbed as the fallback. npm's package
-// pages sit behind a bot challenge, but the registry is an open JSON API.
+// npm's package pages sit behind a bot challenge, but the registry is an open
+// JSON API. Posts on X (lib/tweets.ts), GitHub (lib/github-facts.ts) and
+// Apple's documentation (lib/apple-docs.ts) have files of their own.
 
 export interface OembedProvider {
   name: string;
@@ -33,12 +34,6 @@ export const OEMBED_PROVIDERS: readonly OembedProvider[] = [
     first: true,
   },
   {
-    name: "X",
-    match: /^https?:\/\/(?:(?:www|mobile)\.)?(?:twitter|x)\.com\/\w+\/status(?:es)?\/\d+/i,
-    endpoint: "https://publish.twitter.com/oembed",
-    first: false,
-  },
-  {
     name: "Spotify",
     match: /^https?:\/\/open\.spotify\.com\/(?:track|album|playlist|episode|show|artist)\//i,
     endpoint: "https://open.spotify.com/oembed",
@@ -66,12 +61,6 @@ export function oembedRequestUrl(endpoint: string, pageUrl: string): string {
   const url = new URL(endpoint);
   url.searchParams.set("url", pageUrl);
   url.searchParams.set("format", "json");
-  // X: no script tag, no conversation thread in the HTML we read text from.
-  if (url.hostname === "publish.twitter.com") {
-    url.searchParams.set("omit_script", "1");
-    url.searchParams.set("hide_thread", "1");
-    url.searchParams.set("dnt", "true");
-  }
   return url.toString();
 }
 
@@ -80,7 +69,7 @@ export interface OembedData {
   authorName: string | null;
   providerName: string | null;
   thumbnail: { url: string; width: number | null; height: number | null } | null;
-  /** Plain text from the embed HTML (the tweet itself, for X). */
+  /** Plain text from the embed HTML. */
   text: string | null;
   type: string | null;
 }

@@ -75,6 +75,15 @@ describe("checkUrl", () => {
     expect(verdict.ok && verdict.url).toBe("https://github.com/example-org/widget/blob/main/README.md");
   });
 
+  it("keeps the fragment that says which lines or comment on GitHub is meant", () => {
+    const lines = checkUrl("https://github.com/example-org/widget/blob/main/a.ts#L10-L12");
+    expect(lines.ok && [lines.url, lines.key]).toEqual(Array(2).fill("https://github.com/example-org/widget/blob/main/a.ts#L10-L12"));
+    const comment = checkUrl("https://github.com/example-org/widget/pull/1#issuecomment-9");
+    expect(comment.ok && comment.key).toBe("https://github.com/example-org/widget/pull/1#issuecomment-9");
+    const elsewhere = checkUrl("https://docs.example-docs.dev/a#L10");
+    expect(elsewhere.ok && elsewhere.url).toBe("https://docs.example-docs.dev/a");
+  });
+
   it("applies skip patterns", () => {
     const skip = compilePatterns("# internal hosts\n*.corp-a.dev\ngithub.com/example-org/secret-*\n/\\/private\\//\n");
     expect(reason("https://wiki.corp-a.dev/page", { skip })).toBe("skip-pattern");
