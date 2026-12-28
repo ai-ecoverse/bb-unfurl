@@ -200,7 +200,10 @@ The server does all fetching, because of CORS, bb connect and phones:
   Redirects are followed by hand (at most 5), each hop checked again.
   8-second deadline, 1.5 MB HTML cap after decompression (reading stops at
   `</head>`), 5 MB image cap. No cookies; the User-Agent is
-  `Mozilla/5.0 (compatible; bb-unfurl/0.2; +https://github.com/ai-ecoverse/bb-unfurl)`.
+  `Mozilla/5.0 (compatible; bb-unfurl/0.2; +https://github.com/ai-ecoverse/bb-unfurl) (DoubbleVision Unfurler +https://github.com/trieloff/bb)`.
+  A site behind a sign-in can answer it with the tags of a page and nothing
+  else. It proves nothing, since anybody can send it: only what may be public
+  belongs in such an answer.
 - **Images** never hot-link. The card loads them from the plugin's own route
   (`/api/v1/plugins/unfurl/http/img?u=…&s=…`), which only serves URLs the
   server signed (HMAC), fetches them through the same guard, checks the
@@ -213,7 +216,8 @@ The server does all fetching, because of CORS, bb connect and phones:
   Owner, repository, number, tag and path are validated and passed as
   variables.
 - **Cache:** the plugin's SQLite database keeps previews (24 hours by
-  default; GitHub's as long as they stay true), failures (15 minutes for timeouts and 5xx, 24 hours for 4xx,
+  default; GitHub's as long as they stay true; those of pages that say
+  `no-store` or a shorter `max-age` that long, but at least 10 minutes), failures (15 minutes for timeouts and 5xx, 24 hours for 4xx,
   login walls and pages without metadata), and images (7 days, at most
   128 MiB, least recently shown dropped first). An hourly schedule prunes it.
 

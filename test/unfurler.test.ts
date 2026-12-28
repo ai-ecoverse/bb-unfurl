@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MIGRATIONS, UnfurlCache } from "../lib/cache";
-import { Unfurler, failureTtl, type StoredPreview } from "../lib/unfurler";
+import { Unfurler, failureTtl, pageTtl, type StoredPreview } from "../lib/unfurler";
 import { startFixtureServer, type FixtureServer } from "./fixture-server";
 
 let server: FixtureServer;
@@ -272,6 +272,65 @@ describe("Unfurler", () => {
     const before = server.hits.length;
     await unfurler.unfurl("https://flaky.example-news.dev/post");
     expect(server.hits.length).toBe(before + 1);
+  });
+
+  it("keeps a page that changes often for as long as it says, but ten minutes at least", async () => {
+    expect(pageTtl(undefined)).toBeNull();
+    expect(pageTtl("public, must-revalidate")).toBeNull();
+    expect(pageTtl("private, NO-STORE")).toBe(600_000);
+    expect(pageTtl("public, max-age=0, must-revalidate")).toBe(600_000);
+    expect(pageTtl("public, s-maxage=5")).toBeNull();
+    expect(pageTtl("max-age=3600")).toBe(3_600_000);
+    server.route("live.example-news.dev/ticker", (_req, res) => {
+      res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+      res.end("<title>Ticker</title>");
+    });
+    const asked = () => server.hits.filter((hit) => hit === "live.example-news.dev/ticker").length;
+    expect((await preview("https://live.example-news.dev/ticker")).refreshAfter).toBe(600);
+    clock += 599_000;
+    await preview("https://live.example-news.dev/ticker");
+    expect(asked()).toBe(1);
+    clock += 2_000;
+    await preview("https://live.example-news.dev/ticker");
+    expect(asked()).toBe(2);
+    // One that says nothing, or more than a day, is kept as before.
+    expect(await preview("https://docs.example-docs.dev/guide/install")).not.toHaveProperty("refreshAfter");
+  });
+
+  it("gets the card of a page behind a sign-in whose site knows the plugin by its User-Agent", async () => {
+    // Ids, colons, an @ and a | in the address, as such a site has them.
+    const path = "/desk/@crew/request/_robot/bot:chat:00000000-aaaa:11111111-bbbb?f.type=conversation|request&f.kind=request";
+    const agents: string[] = [];
+    let isKnown = false;
+    server.route("desk.example-corp.dev/desk/@crew/request/_robot/bot:chat:00000000-aaaa:11111111-bbbb", (req, res) => {
+      agents.push(req.headers["user-agent"] ?? "");
+      if (!isKnown || !agents.at(-1)!.endsWith(" (DoubbleVision Unfurler +https://github.com/trieloff/bb)")) {
+        res.writeHead(302, { location: "https://corp.example-access.dev/cdn-cgi/access/login/desk.example-corp.dev?next=x" });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      res.end(`<!doctype html><html><head><title>Example Customer: Open request</title><meta property="og:site_name" content="Example Desk">
+        <meta property="og:title" content="Example Customer: Open request"><meta property="og:description" content="Request · 3 messages · Chat">
+        <meta property="og:image" content="https://desk.example-corp.dev/card/abc.def.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+        <meta name="twitter:card" content="summary_large_image"></head><body></body></html>`);
+    });
+    server.route("corp.example-access.dev/cdn-cgi/access/login/desk.example-corp.dev", (_req, res) => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end("<title>Sign in ・ Example Access</title>");
+    });
+    expect(await unfurler.unfurl(`https://desk.example-corp.dev${path}`)).toEqual({ ok: false, reason: "login-wall" });
+    isKnown = true;
+    clock += 86_400_001;
+    expect(await preview(`https://desk.example-corp.dev${path}`)).toMatchObject({
+      title: "Example Customer: Open request",
+      description: "Request · 3 messages · Chat",
+      siteName: "Example Desk",
+      image: { src: "https://desk.example-corp.dev/card/abc.def.png", width: 1200, height: 630 },
+      largeImage: true,
+      refreshAfter: 600,
+    });
+    expect(server.hits.filter((hit) => hit.startsWith("desk.example-corp.dev"))).toEqual([`desk.example-corp.dev${path}`, `desk.example-corp.dev${path}`]);
   });
 
   it("asks once for concurrent requests of the same page", async () => {
