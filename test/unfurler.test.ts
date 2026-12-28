@@ -330,7 +330,7 @@ describe("Unfurler", () => {
       largeImage: true,
       refreshAfter: 600,
     });
-    expect(server.hits.filter((hit) => hit.startsWith("desk.example-corp.dev"))).toEqual([`desk.example-corp.dev${path}`, `desk.example-corp.dev${path}`]);
+    expect(server.hits.filter((hit) => hit.startsWith("desk.example-corp.dev/desk/"))).toEqual([`desk.example-corp.dev${path}`, `desk.example-corp.dev${path}`]);
   });
 
   it("asks once for concurrent requests of the same page", async () => {

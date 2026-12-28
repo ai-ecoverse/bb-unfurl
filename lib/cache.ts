@@ -29,7 +29,20 @@ export const MIGRATIONS = [
   // 0.3 asks other sources for these: the cards kept from their pages are poorer.
   `DELETE FROM previews WHERE key LIKE 'https://github.com/%' OR key LIKE 'https://www.github.com/%'
      OR key LIKE 'https://x.com/%' OR key LIKE 'https://twitter.com/%' OR key LIKE 'https://developer.apple.com/%'`,
+  // Which pages a picture came with: one that several share is the site's.
+  `CREATE TABLE IF NOT EXISTS pictures (
+     url TEXT PRIMARY KEY,
+     page TEXT NOT NULL,
+     title TEXT NOT NULL,
+     shared INTEGER NOT NULL DEFAULT 0,
+     seen_at INTEGER NOT NULL
+   )`,
+  // More is read from pages now than when these were kept.
+  `DELETE FROM previews WHERE key NOT LIKE 'https://github.com/%'`,
 ];
+
+/** How long to remember which pages had a picture after it was last shown. */
+const PICTURES_MS = 90 * 24 * 60 * 60 * 1000;
 
 export type CachedPreview<T> =
   | { ok: true; data: T; fetchedAt: number; expiresAt: number }
@@ -48,6 +61,7 @@ export class UnfurlCache<T> {
   private readonly getImageStmt;
   private readonly putImageStmt;
   private readonly touchImage;
+  private readonly seePicture;
 
   constructor(
     private readonly db: Database.Database,
@@ -69,6 +83,11 @@ export class UnfurlCache<T> {
        VALUES (@key, @ok, @contentType, @bytes, @size, @now, @expiresAt, @now)
        ON CONFLICT (key) DO UPDATE SET ok = excluded.ok, content_type = excluded.content_type, bytes = excluded.bytes,
          size = excluded.size, fetched_at = excluded.fetched_at, expires_at = excluded.expires_at, used_at = excluded.used_at`,
+    );
+    this.seePicture = db.prepare<[string, string, string, number], { shared: number }>(
+      `INSERT INTO pictures (url, page, title, seen_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (url) DO UPDATE SET shared = shared OR (page <> excluded.page AND title <> excluded.title), seen_at = excluded.seen_at
+       RETURNING shared`,
     );
     this.touchImage = db.prepare("UPDATE images SET used_at = ? WHERE key = ?");
   }
@@ -103,6 +122,11 @@ export class UnfurlCache<T> {
     this.db.prepare("DELETE FROM previews WHERE key = ?").run(key);
   }
 
+  /** Notes that `page` shows the picture at `url`, and says whether a page of another title does, too. */
+  isSharedPicture(url: string, page: string, title: string): boolean {
+    return this.seePicture.get(url, page, title, this.now())?.shared === 1;
+  }
+
   image(key: string): CachedImage | null {
     const row = this.getImageStmt.get(key);
     const now = this.now();
@@ -129,6 +153,7 @@ export class UnfurlCache<T> {
     const now = this.now();
     const previews = this.db.prepare("DELETE FROM previews WHERE expires_at <= ?").run(now).changes;
     let images = this.db.prepare("DELETE FROM images WHERE expires_at <= ?").run(now).changes;
+    this.db.prepare("DELETE FROM pictures WHERE seen_at <= ?").run(now - PICTURES_MS);
     const total = (this.db.prepare("SELECT COALESCE(SUM(size), 0) AS total FROM images").get() as { total: number }).total;
     if (total > maxImageBytes) {
       let excess = total - maxImageBytes;
@@ -150,7 +175,7 @@ export class UnfurlCache<T> {
   }
 
   clear(): void {
-    this.db.exec("DELETE FROM previews; DELETE FROM images;");
+    this.db.exec("DELETE FROM previews; DELETE FROM images; DELETE FROM pictures;");
   }
 
   stats(): { previews: number; failures: number; images: number; imageBytes: number } {

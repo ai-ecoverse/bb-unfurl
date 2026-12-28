@@ -1,8 +1,9 @@
 # Which links show up in agent chats
 
-This file has two looks at the same person's threads. The first chose which
+This file has three looks at the same person's threads. The first chose which
 links get a card and where. The [second](#second-look-what-is-worth-a-card-of-its-own),
-in December 2026, chose which pages deserve a source of their own.
+in December 2026, chose which pages deserve a source of their own. The
+[third](#third-look-the-long-tail) is about all the others.
 
 Unfurl is tuned to the links that actually appear in one heavy user's agent
 threads. This is the analysis behind its defaults. Only aggregate numbers
@@ -263,6 +264,47 @@ turns stubs into readable links and shows which post is quoted.
 Fifteen or twenty cards that show at once are one GraphQL request, which
 costs one of the 5,000 points an hour. Runs, jobs and comments cost one each.
 At the rate of these ten weeks those are some 40 distinct ones a day.
+
+## Third look: the long tail
+
+Among the 9,802 distinct links in the bb threads of late December 2026 are 273
+hosts that have no source of their own. Of those, 165 are public sites with a
+page to look at; the rest are private tools, sign-ins, APIs, files and typing
+mistakes. One page of each was fetched once with the plugin's User-Agent and
+kept, and the plugin was run on the kept pages before and after the change.
+
+| Of 165 sites | Before | After |
+| --- | ---: | ---: |
+| A card | 147 | 148 |
+| with words about the page | 117 | 135 |
+| with a picture | 89 | 64 |
+| whose picture was a logo or a standard one, by the rules below | 25 | 0 |
+| with words, and no such picture | 94 | 135 |
+
+What was missing, and what is read now:
+
+- **Words** (18 sites): reference pages, wikis and government sites have no
+  description, but a first paragraph that says what the page is.
+  Reading stopped at `</head>`; now it stops there only when the head has a
+  title, a description and a picture.
+- **Pictures that say nothing** (25 sites): logos, icons and one standard
+  picture for all pages. Fifteen give themselves away as a drawing or by a
+  file name such as `logo` or `default`, ten by one such as `og-image.png`
+  away from the page. By eye, nine more of the 64 left are standard ones with
+  a name of their own. Those are found when a second page shows the same.
+- **Authors and dates** in JSON-LD: 15 to 29 and 25 to 28 sites. A date is no
+  longer taken from any `<time>` on the page.
+- One site sends `text/html,text/html`, which was no HTML to the plugin.
+
+Large touch icons do not stand in for a picture: at the size of one they say
+less than no picture, and the native app has a photo of the page for that
+case. A web manifest is only asked for behind a sign-in: eight pages of 165
+would have learned their site's name from it, for one more request each.
+
+No card: 12 sites refuse the plugin's User-Agent (401 or 403), three pages
+were gone or broken (404, 500), one connection failed, and one page is drawn by script and has
+no title without it. Thirteen cards have a title and no words, for source
+files, directory listings and pages drawn by script.
 
 ## Reproducing
 

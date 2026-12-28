@@ -20,7 +20,9 @@ a message changes, and there is no directive to emit.
   thread links, bb connect port shares (`*.getbb.app`), sign-in links and
   URLs that carry tokens, nor hosts that are always behind a login (Slack,
   Jira, SharePoint, …).
-- No metadata means no card: the plain link stays.
+- A page that says nothing about itself gets no card: the plain link stays.
+- A page behind a sign-in gets a small card with the site's name and "Sign-in
+  needed" if the site makes its name public. Unfurl never signs in.
 - Links to GitHub get cards with facts through the server's `gh`: state and
   checks of a pull request, how a run went, the lines a file link points to
   (`#L10-L20`), a comment's words (`#issuecomment-…`). Link to exactly the

@@ -1,11 +1,11 @@
 // From a URL to a preview: policy, cache, the network, the parsers.
 import type { Preview } from "../contract.js";
 import { UnfurlCache } from "./cache.js";
-import { decodeHtml, parseHtml, cleanText, TITLE_MAX, DESCRIPTION_MAX, type PageMeta } from "./metadata.js";
+import { decodeHtml, headIsEnough, oembedInHeader, parseHtml, cleanText, TITLE_MAX, DESCRIPTION_MAX, type PageMeta } from "./metadata.js";
 import { STANDARD_PICTURES, appleDocsUrl, parseAppleDocs } from "./apple-docs.js";
 import { GhUnavailable, type GithubCards } from "./github-facts.js";
 import { githubKey, githubRef, type GithubRef } from "./github-ref.js";
-import { FetchRefused, safeFetch, type SafeFetchOptions, type SafeResponse } from "./net/safe-fetch.js";
+import { FetchRefused, safeFetch, type SafeFetchOptions } from "./net/safe-fetch.js";
 import {
   npmPackageFor,
   npmRegistryUrl,
@@ -17,6 +17,7 @@ import {
 } from "./providers.js";
 import { domainOf, emptyPreview, type StoredPreview, type TimedPreview } from "./preview.js";
 import { isX, postId, postPreview, postRequestUrl } from "./tweets.js";
+import { MANIFESTS, asksToSignIn, isBotWall, parseManifest, signInPreview, type Site } from "./sign-in.js";
 import { checkUrl, type PolicyOptions } from "./url-policy.js";
 
 export type { StoredPreview };
@@ -45,6 +46,8 @@ const HTML_ACCEPT = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5";
 const HTML_MAX_BYTES = 1_500_000;
 const JSON_MAX_BYTES = 512_000;
 const HEAD_END = /<\/head\s*>|<body[\s>]/i;
+/** How long to go on reading a page whose head says too little. */
+const BODY_MS = 2_500;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -82,21 +85,25 @@ function fileName(url: string): string {
   }
 }
 
-/** A sign-in page where content was expected: redirected to a login path, or titled like one. */
-function isLoginWall(requested: string, response: SafeResponse, title: string | null): boolean {
-  if (title !== null && /^(sign[ -]?in|log[ -]?in|login|sign up|access denied|just a moment|attention required|are you a robot)/i.test(title)) {
-    return true;
-  }
-  if (response.redirects.length === 0) return false;
-  try {
-    const from = new URL(requested);
-    const to = new URL(response.url);
-    const path = to.pathname.toLowerCase();
-    const loginPath = /\/(login|signin|sign-in|sso|auth|oauth2?|authorize|session|accounts?)(\/|$)/.test(path) || /^accounts\./.test(to.hostname);
-    return loginPath && (to.hostname !== from.hostname || path !== from.pathname.toLowerCase());
-  } catch {
-    return false;
-  }
+/** A picture named after its place in the page (`og-image.png`), not after what it shows. */
+const NAMED_FOR_USE = /^(?:(?:og|open-?graph|social|share|twitter|facebook|fb|meta)[-_]?)+(?:image|img|card|preview|banner|thumbnail)?\d*\.(?:png|jpe?g|webp|gif)$/i;
+const NAMED_FOR_SITE = /(?:^|[^A-Za-z])logos?(?![a-z])|Logos?(?![a-z])|favicon|placeholder|apple-touch|android-chrome|(?:^|[-_])icon(?:[-_.]|$)|(?:^|[-_])default[-_]|[-_]default\./;
+
+/**
+ * Whether a picture is a sign of the site rather than of the page, as far as
+ * one page tells: a drawing, something small, a file whose name says so, or
+ * one named for its use that does not lie with the page. The rest is learned
+ * as more pages of the site come by (`withOwnPicture`).
+ */
+function isEmblem(image: NonNullable<PageMeta["image"]>, pageUrl: string): boolean {
+  const { pathname } = new URL(image.url);
+  if (/\.(?:svg|ico)$/i.test(pathname)) return true;
+  if (image.width !== null && image.height !== null && Math.max(image.width, image.height) < 200) return true;
+  const page = new URL(pageUrl).pathname.replace(/\/$/, "");
+  if (page === "") return false;
+  const [file = "", folder = "", ...above] = pathname.split("/").reverse();
+  if (NAMED_FOR_SITE.test(file)) return true;
+  return NAMED_FOR_USE.test(file) && !/\d/.test(folder) && [folder, ...above].reverse().join("/") !== page;
 }
 
 function kindFor(meta: PageMeta, url: string): Preview["kind"] {
@@ -122,7 +129,7 @@ export class Unfurler {
     const ref = this.options.github?.() == null ? null : githubRef(verdict.url);
     const key = ref === null ? verdict.key : githubKey(ref);
     const cached = this.options.cache.preview(key);
-    if (cached !== null) return cached.ok ? { ok: true, preview: cached.data } : { ok: false, reason: cached.reason };
+    if (cached !== null) return cached.ok ? this.withOwnPicture(key, cached.data) : { ok: false, reason: cached.reason };
     const running = this.inflight.get(key);
     if (running !== undefined) return running;
     let ttlMs: number | null = null;
@@ -149,11 +156,24 @@ export class Unfurler {
           outcome.ok ? { ok: true, data: outcome.preview } : { ok: false, reason: outcome.reason },
           ttlMs ?? (outcome.ok ? this.options.ttlMs : failureTtl(outcome.reason)),
         );
-        return outcome;
+        return outcome.ok ? this.withOwnPicture(key, outcome.preview) : outcome;
       })
       .finally(() => this.inflight.delete(key));
     this.inflight.set(key, work);
     return work;
+  }
+
+  /**
+   * Leaves out a picture that another page of another title has, too: it is
+   * the site's, and says nothing about this page. What is known of that grows
+   * with every page, so it is asked each time and not kept with the preview.
+   */
+  private withOwnPicture(key: string, preview: StoredPreview): UnfurlOutcome {
+    const ofPage = preview.kind === "page" || preview.kind === "article" || preview.kind === "video";
+    // The site's picture is right for its first page.
+    if (preview.image === null || !ofPage || new URL(key).pathname === "/") return { ok: true, preview };
+    if (!this.options.cache.isSharedPicture(preview.image.src, key, preview.title)) return { ok: true, preview };
+    return { ok: true, preview: { ...preview, image: null, largeImage: false } };
   }
 
   /** Forget a GitHub link, e.g. after a quick action asked the agent to change it. */
@@ -198,10 +218,33 @@ export class Unfurler {
     return safeFetch(url, { timeoutMs: this.timeoutMs, maxRedirects: 5, ...this.options.net, ...options });
   }
 
-  private async json(url: string): Promise<unknown> {
+  /** A page behind a sign-in: the site's name and icon where it tells them to everyone, else no card. */
+  private async signIn(url: string, own: Site | null): Promise<UnfurlOutcome & { ttlMs?: number }> {
+    // Only for an hour: the site may let the plugin in by then.
+    if (own !== null) return { ok: true, preview: signInPreview(url, own), ttlMs: HOUR };
+    const { origin } = new URL(url);
+    const key = `site:${origin}`;
+    const known = this.options.cache.preview(key);
+    let site: Site | null = known?.ok ? { name: known.data.title, icon: known.data.favicon, themeColor: known.data.themeColor } : null;
+    if (known === null) {
+      for (const path of MANIFESTS) {
+        site = await this.json(origin + path, 0).then((json) => parseManifest(json, origin + path), () => null);
+        if (site !== null) break;
+      }
+      this.options.cache.storePreview(
+        key,
+        site === null ? { ok: false, reason: "no-metadata" } : { ok: true, data: { ...emptyPreview(origin, site.name), favicon: site.icon, themeColor: site.themeColor } },
+        24 * HOUR,
+      );
+    }
+    return site === null ? { ok: false, reason: "login-wall" } : { ok: true, preview: signInPreview(url, site), ttlMs: HOUR };
+  }
+
+  private async json(url: string, maxRedirects = 5): Promise<unknown> {
     const response = await this.fetch(url, {
       accept: "application/json",
       maxBytes: JSON_MAX_BYTES,
+      maxRedirects,
       refuseOversize: true,
       wantBody: (_type, status) => status >= 200 && status < 300,
     });
@@ -247,13 +290,21 @@ export class Unfurler {
       if (data !== null) return { ok: true, preview: this.fromOembed(url, data, provider.name) };
     }
 
+    let headEnded: number | null = null;
     const response = await this.fetch(url, {
       accept: HTML_ACCEPT,
       maxBytes: HTML_MAX_BYTES,
-      enough: (recent) => HEAD_END.test(recent.toString("latin1")),
+      enough: (recent, all) => {
+        if (headEnded === null && HEAD_END.test(recent.toString("latin1"))) {
+          headEnded = Date.now();
+          return headIsEnough(all().toString("latin1"));
+        }
+        return headEnded !== null && Date.now() - headEnded > BODY_MS;
+      },
       wantBody: (type, status) => status >= 200 && status < 300 && isHtml(type),
     });
     if (response.status < 200 || response.status >= 300) {
+      if (asksToSignIn(url, response, null)) return this.signIn(url, null);
       // A page that blocks bots may still have oEmbed.
       if (provider !== null && !provider.first) {
         const data = await this.oembed(provider.endpoint, url);
@@ -290,10 +341,15 @@ export class Unfurler {
     if (!isHtml(type)) return { ok: false, reason: "not-html" };
 
     const html = decodeHtml(response.body, response.charset);
-    const meta = await parseHtml(html, response.url);
-    if (isLoginWall(url, response, meta.title) || (isX(response.url) && (meta.title === null || meta.title === "X"))) return { ok: false, reason: "login-wall" };
+    const meta = parseHtml(html, response.url);
+    meta.oembed ??= oembedInHeader(response.headers.link);
+    if (isBotWall(meta.title) || (isX(response.url) && (meta.title === null || meta.title === "X"))) return { ok: false, reason: "login-wall" };
+    if (asksToSignIn(url, response, meta)) {
+      const isOwn = meta.siteName !== null && new URL(response.url).hostname === new URL(url).hostname;
+      return this.signIn(url, isOwn ? { name: meta.siteName!, icon: meta.favicon, themeColor: meta.themeColor } : null);
+    }
 
-    if (meta.image !== null && STANDARD_PICTURES.test(meta.image.url)) meta.image = null;
+    if (meta.image !== null && (STANDARD_PICTURES.test(meta.image.url) || isEmblem(meta.image, response.url))) meta.image = null;
 
     let extra: OembedData | null = null;
     const thin = meta.image === null || meta.description === null;
@@ -321,7 +377,7 @@ export class Unfurler {
         publishedAt: meta.publishedAt,
         fileSize: null,
         mediaType: null,
-        detail: null,
+        detail: meta.detail,
       },
     };
   }

@@ -59,8 +59,13 @@ Never unfurled (the link stays a plain link, and no request is made):
   SharePoint, Outlook, Google Mail/Calendar/Meet, Zoom, Figma, Amazon, …;
 - anything matching your own skip patterns.
 
-A page without metadata gets no card. A page with only a `<title>` gets a
+A page that says nothing gets no card. A page with only a `<title>` gets a
 card without an image.
+
+A page behind a sign-in gets a small card when its site tells everyone its
+name, in its web manifest or on its own sign-in page: the name and icon, the
+words of the link's address (no ids, numbers or mail addresses) and "Sign-in
+needed". Unfurl never signs in, and never shows the sign-in page.
 
 Per message: at most 3 inline cards (later standalone links fall back to
 hover) and 4 compact cards on touch screens. Duplicate links (same URL up to
@@ -184,14 +189,16 @@ into view.
 
 The server does all fetching, because of CORS, bb connect and phones:
 
-- **Library:** [open-graph-scraper](https://github.com/jshemas/openGraphScraper)
-  in its HTML-only mode parses OpenGraph, Twitter Card, Dublin Core, JSON-LD,
-  `<title>` and the meta description. It is actively maintained, typed, and
-  bundles with `bb plugin build`. unfurl.js was the other candidate; it has
-  not had a release since early 2024, still uses node-fetch 2, and offers no
-  way to put an SSRF guard in front of its own requests. Keeping the network
-  in this plugin means pages, oEmbed calls and images all go through the same
-  guard.
+- **Reading a page** (`lib/metadata.ts`, `lib/structured-data.ts`): cheerio
+  parses the HTML, and each field takes the first of these that has an
+  answer: OpenGraph, Twitter Card, plain HTML (`<title>`, the description),
+  JSON-LD and microdata, Dublin Core, and at last the page's own first
+  heading and paragraph. No site needs to be known for that. A page about
+  one product or event also says its price or day; a list of ten does not.
+- **Pictures that are the site's** and not the page's are left out: drawings
+  (SVG), tiny ones, files named `logo`, `default` or, away from the page,
+  `og-image`, and any picture that two pages with different titles share.
+  The site's first page keeps its picture.
 - **SSRF guard** (`lib/net/safe-fetch.ts`): http and https only, ports 80,
   443, 8080 and 8443, no credentials in URLs. Every address DNS returns must
   be public (no loopback, RFC 1918, CGNAT, link-local/metadata, multicast,
@@ -199,7 +206,8 @@ The server does all fetching, because of CORS, bb connect and phones:
   the socket connects with, so DNS rebinding cannot swap the address.
   Redirects are followed by hand (at most 5), each hop checked again.
   8-second deadline, 1.5 MB HTML cap after decompression (reading stops at
-  `</head>`), 5 MB image cap. No cookies; the User-Agent is
+  `</head>` when the head has a title, a description and a picture, and
+  otherwise goes on for at most 2.5 seconds), 5 MB image cap. No cookies; the User-Agent is
   `Mozilla/5.0 (compatible; bb-unfurl/0.2; +https://github.com/ai-ecoverse/bb-unfurl) (DoubbleVision Unfurler +https://github.com/trieloff/bb)`.
   A site behind a sign-in can answer it with the tags of a page and nothing
   else. It proves nothing, since anybody can send it: only what may be public
@@ -217,8 +225,9 @@ The server does all fetching, because of CORS, bb connect and phones:
   variables.
 - **Cache:** the plugin's SQLite database keeps previews (24 hours by
   default; GitHub's as long as they stay true; those of pages that say
-  `no-store` or a shorter `max-age` that long, but at least 10 minutes), failures (15 minutes for timeouts and 5xx, 24 hours for 4xx,
-  login walls and pages without metadata), and images (7 days, at most
+  `no-store` or a shorter `max-age` that long, but at least 10 minutes; those
+  of sign-ins an hour), failures (15 minutes for timeouts and 5xx, 24 hours for 4xx,
+  login walls and pages that say nothing), and images (7 days, at most
   128 MiB, least recently shown dropped first). An hourly schedule prunes it.
 
 ## Settings
