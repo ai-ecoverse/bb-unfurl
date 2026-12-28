@@ -154,6 +154,25 @@ describe("server", () => {
     expect(harness.inspection.sdk.callsTo("threads.send")).toHaveLength(0);
   });
 
+  it("says whether an open pull request waits in the merge queue", async () => {
+    const none = gh;
+    gh = async () => {
+      const item = { __typename: "PullRequest", number: 8, title: "Fix it", state: "OPEN", isDraft: false, isInMergeQueue: true };
+      return { stdout: JSON.stringify({ data: { r0: { nameWithOwner: "example-org/widget", issueOrPullRequest: item } } }), failed: false };
+    };
+    try {
+      const harness = await host();
+      expect(await harness.behavior.callRpc("prState", { url: "https://github.com/example-org/widget/pull/8" })).toEqual({
+        state: "open",
+        inMergeQueue: true,
+        threads: [],
+        pending: false,
+      });
+    } finally {
+      gh = none;
+    }
+  });
+
   it("reports pull request state through bb's GitHub plugin when it runs", async () => {
     const asked: string[] = [];
     const harness = await host({}, ["github"], async ({ pluginId, method, outputSchema }) => {

@@ -93,7 +93,7 @@ const FIELDS: Record<Asked["type"], string> = {
   file: "object(expression: $x) { ... on Blob { byteSize isBinary text } }",
 };
 FIELDS.pull = FIELDS.issue = `issueOrPullRequest(number: $k) { __typename
-  ... on PullRequest { number title state isDraft additions deletions changedFiles createdAt bodyText headRefName author { ${PERSON} } ${LABELS} comments { totalCount } commits(last: 1) { nodes { commit { ${ROLLUP} } } } }
+  ... on PullRequest { number title state isDraft isInMergeQueue additions deletions changedFiles createdAt bodyText headRefName author { ${PERSON} } ${LABELS} comments { totalCount } commits(last: 1) { nodes { commit { ${ROLLUP} } } } }
   ... on Issue { number title state stateReason createdAt bodyText author { ${PERSON} } ${LABELS} comments { totalCount } } }`;
 
 /** One request for all of `refs`; only the query's own text and our variable names are in it. */
@@ -183,6 +183,7 @@ function itemPreview(repo: string, item: Row): TimedPreview | null {
         repo,
         number,
         state,
+        ...(isPull && open && typeof item.isInMergeQueue === "boolean" ? { inMergeQueue: item.isInMergeQueue } : {}),
         checks,
         additions: count(item.additions),
         deletions: count(item.deletions),
