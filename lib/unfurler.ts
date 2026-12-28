@@ -50,6 +50,16 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** A GitHub card, or none, from elsewhere while `gh` cannot be asked. */
 const UNASKED_MS = 5 * MINUTE;
+/** Pages that change all the time are asked again after this at the earliest. */
+const SHORTEST_MS = 10 * MINUTE;
+
+/** How long a page lets its preview be kept, from its `Cache-Control`; null when it does not say. */
+export function pageTtl(cacheControl: string | undefined): number | null {
+  if (cacheControl === undefined) return null;
+  if (/(?:^|[\s,])no-store(?:$|[\s,])/i.test(cacheControl)) return SHORTEST_MS;
+  const seconds = /(?:^|[\s,])max-age\s*=\s*"?(\d+)/i.exec(cacheControl)?.[1];
+  return seconds === undefined ? null : Math.max(SHORTEST_MS, Number(seconds) * 1000);
+}
 
 /** How long to remember that a URL has no preview. Pages that will never work are asked rarely. */
 export function failureTtl(reason: string): number {
@@ -119,7 +129,12 @@ export class Unfurler {
     const work = (ref === null ? Promise.resolve({ asked: true, timed: null }) : this.facts(ref))
       .then(async ({ asked, timed }): Promise<UnfurlOutcome> => {
         if (!asked) ttlMs = UNASKED_MS;
-        if (timed === null) return this.resolve(verdict.url);
+        if (timed === null) {
+          const { ttlMs: ofPage, ...outcome } = await this.resolve(verdict.url);
+          if (!outcome.ok || ofPage === undefined || ofPage === null || ofPage >= this.options.ttlMs) return outcome;
+          ttlMs = Math.min(ttlMs ?? ofPage, ofPage);
+          return { ok: true, preview: { ...outcome.preview, refreshAfter: Math.round(ofPage / 1000) } };
+        }
         ttlMs = timed.ttlMs;
         return { ok: true, preview: timed.preview };
       })
@@ -210,7 +225,7 @@ export class Unfurler {
     }
   }
 
-  private async resolve(url: string): Promise<UnfurlOutcome> {
+  private async resolve(url: string): Promise<UnfurlOutcome & { ttlMs?: number | null }> {
     const npm = npmPackageFor(url);
     if (npm !== null) {
       const preview = await this.npm(url, npm).catch(() => null);
@@ -290,6 +305,7 @@ export class Unfurler {
     const image = meta.image ?? (extra?.thumbnail ? { ...extra.thumbnail, alt: null } : null);
     return {
       ok: true,
+      ttlMs: pageTtl(response.headers["cache-control"]),
       preview: {
         url: meta.url,
         domain: domainOf(meta.url),

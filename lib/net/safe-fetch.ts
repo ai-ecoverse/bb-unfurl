@@ -16,8 +16,9 @@ import zlib from "node:zlib";
 import { isIpLiteral, isPublicAddress } from "./ip.js";
 import { ALLOWED_PORTS } from "../url-policy.js";
 
+/** Sites may allow this by name: its second half is what they look for, so it stays as it is. */
 export const USER_AGENT =
-  "Mozilla/5.0 (compatible; bb-unfurl/0.2; +https://github.com/ai-ecoverse/bb-unfurl)";
+  "Mozilla/5.0 (compatible; bb-unfurl/0.2; +https://github.com/ai-ecoverse/bb-unfurl) (DoubbleVision Unfurler +https://github.com/trieloff/bb)";
 
 export type FetchErrorCode =
   | "blocked-scheme"

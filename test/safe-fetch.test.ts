@@ -106,7 +106,9 @@ describe("safeFetch", () => {
   it("sends a polite User-Agent and nothing that identifies the user", async () => {
     const response = await safeFetch(url("/headers"), options({ accept: "application/json" }));
     const headers = JSON.parse(response.body.toString()) as Record<string, string>;
-    expect(headers["user-agent"]).toMatch(/bb-unfurl\/[\d.]+; \+https:\/\/github\.com\/ai-ecoverse\/bb-unfurl/);
+    expect(headers["user-agent"]).toMatch(/^Mozilla\/5\.0 \(compatible; bb-unfurl\/[\d.]+; \+https:\/\/github\.com\/ai-ecoverse\/bb-unfurl\) /);
+    // Sites that let the plugin in look for exactly this.
+    expect(headers["user-agent"]!.endsWith(" (DoubbleVision Unfurler +https://github.com/trieloff/bb)")).toBe(true);
     expect(headers.cookie).toBeUndefined();
     expect(headers.authorization).toBeUndefined();
   });
