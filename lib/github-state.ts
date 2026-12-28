@@ -15,7 +15,10 @@ export const GITHUB_PLUGIN_ID = "github";
 
 export type PrStateValue = "open" | "merged" | "closed";
 
-export type PrStateResult = { available: true; state: PrStateValue } | { available: false; reason: string };
+/** What `gh` says of an open pull request's place in the merge queue is absent when only the synced list was read. */
+export type PrFacts = { state: PrStateValue; inMergeQueue?: boolean };
+
+export type PrStateResult = ({ available: true } & PrFacts) | { available: false; reason: string };
 
 /** Only the fields read here; the rest of the GitHub plugin's answer is dropped. */
 const listItemsSchema = z.object({
@@ -53,7 +56,7 @@ export interface GithubStateOptions {
   /** Whether the GitHub plugin is running right now. */
   available: () => Promise<boolean>;
   /** The state from facts of our own; null when there are none. */
-  facts?: (pr: PrRef) => Promise<PrStateValue | null>;
+  facts?: (pr: PrRef) => Promise<PrFacts | null>;
   now?: () => number;
   timeoutMs?: number;
 }
@@ -135,7 +138,7 @@ export class GithubPrState {
     const fromSync = synced === null ? null : normalizeState(synced.state);
     if (fromSync !== null) return { available: true, state: fromSync };
     const fromFacts = (await this.options.facts?.(pr).catch(() => null)) ?? null;
-    if (fromFacts !== null) return { available: true, state: fromFacts };
+    if (fromFacts !== null) return { available: true, ...fromFacts };
     if (!(await this.options.available())) return { available: false, reason: "github-plugin-not-running" };
     // Not synced (another org's repo, an old PR): ask GitHub through the plugin's `gh`.
     const live = await this.call("getPull", { repo, number: pr.number }, getPullSchema);

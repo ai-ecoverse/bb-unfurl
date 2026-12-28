@@ -197,6 +197,18 @@ describe("GithubCards", () => {
     }
   });
 
+  it.each([
+    [{ isInMergeQueue: true }, { state: "open", inMergeQueue: true }],
+    [{ isInMergeQueue: false }, { state: "open", inMergeQueue: false }],
+    [{}, { state: "open" }],
+    [{ state: "MERGED", isInMergeQueue: false }, { state: "merged" }],
+    [{ __typename: "Issue" }, { state: "open" }],
+  ])("tells of the merge queue for %o", async (more, told) => {
+    const { cards } = fakeGh({ issueOrPullRequest: { issueOrPullRequest: pull(more) } });
+    const { state, inMergeQueue } = (await card(cards, `${base}/pull/12`))!.preview.github!;
+    expect({ state, inMergeQueue }).toEqual({ inMergeQueue: undefined, ...told });
+  });
+
   it("shows the lines a link points to", async () => {
     const content = Array.from({ length: 30 }, (_, index) => `    line${index + 1}`).join("\n");
     const { cards } = fakeGh({ "... on Blob": { object: { byteSize: 300, isBinary: false, text: content } } });

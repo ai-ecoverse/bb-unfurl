@@ -189,8 +189,9 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
       if (!current.githubFacts || !current.githubState) return null;
       // Shares the card's answer, so a card and its buttons cost one question.
       const outcome = await unfurler.unfurl(pr.url);
-      const state = outcome.ok ? outcome.preview.github?.state : null;
-      return state === "draft" ? "open" : state === "open" || state === "merged" || state === "closed" ? state : null;
+      const { state, inMergeQueue } = (outcome.ok ? outcome.preview.github : null) ?? {};
+      if (state === "merged" || state === "closed") return { state };
+      return state === "draft" || state === "open" ? { state: "open", ...(inMergeQueue === undefined ? {} : { inMergeQueue }) } : null;
     },
   });
 
@@ -242,7 +243,8 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
       const pr = prRef(url);
       if (pr === null) return { state: null, threads: [], pending: false };
       const [state, owners] = await Promise.all([github.state(pr), prThreads.threadsFor(pr.url)]);
-      return { state: state.available ? state.state : null, ...owners };
+      if (!state.available) return { state: null, ...owners };
+      return { state: state.state, ...(state.inMergeQueue === undefined ? {} : { inMergeQueue: state.inMergeQueue }), ...owners };
     },
     async prAction({ threadId, url, action }) {
       if (!current.prActions) throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Pull request actions are turned off." });

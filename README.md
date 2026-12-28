@@ -149,7 +149,9 @@ The state comes from the GitHub plugin's synced list of pull requests for
 your projects' repositories, read locally, so a thread full of PR cards
 costs no GitHub requests. A PR it does not sync is looked up once through
 its `gh` login (or comes from the card's own facts). Open PRs are re-read after a minute, and right after a quick
-action.
+action. Where the facts come from GitHub's API, both the card and `prState` also
+say whether an open pull request waits in the merge queue (`inMergeQueue`), for
+apps that show it.
 
 The owning thread comes from bb's **GitHub PR Status** plugin (the pull
 request of each thread's worktree branch) and from the threads the GitHub

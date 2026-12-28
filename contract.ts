@@ -30,6 +30,8 @@ export const githubSchema = z
     /** Of the issue or pull request; a comment has its parent's. */
     number: z.number().int().positive().nullable(),
     state: z.enum(GITHUB_STATES).nullable(),
+    /** Whether an open pull request waits in the merge queue. */
+    inMergeQueue: z.boolean().optional(),
     /** Of an open pull request's or a commit's checks. */
     checks: z.enum(["success", "failure", "pending"]).nullable(),
     additions: count,
@@ -160,6 +162,8 @@ export const rpcContract = defineRpcContract({
       .object({
         /** Null when no plugin can tell. */
         state: z.enum(["open", "merged", "closed"]).nullable(),
+        /** Whether it waits in the merge queue; absent when that is not known, as from the GitHub plugin's list. */
+        inMergeQueue: z.boolean().optional(),
         /** bb threads working on this pull request (its worktree's branch, or started for it), most recent first. */
         threads: z.array(z.string()),
         /** The thread index is still being built: ask again in a few seconds. */
