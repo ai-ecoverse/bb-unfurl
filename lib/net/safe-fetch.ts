@@ -60,9 +60,11 @@ export interface SafeFetchOptions {
   /**
    * Stop reading once this returns true for the newest bytes (`</head>`
    * seen). It receives each chunk with the previous chunk's last 64 bytes in
-   * front, so a marker split across chunks is still found.
+   * front, so a marker split across chunks is still found; `all` is
+   * everything so far. A body that may be cut short this way is also kept as
+   * far as it came when the time is up.
    */
-  enough?: (recent: Buffer) => boolean;
+  enough?: (recent: Buffer, all: () => Buffer) => boolean;
   /** Return a redirect instead of following it: `redirects` has where it leads. */
   stopAtRedirect?: boolean;
   /** Whether to download the body for this media type; false returns after the headers. */
@@ -170,7 +172,8 @@ function decoder(encoding: string | undefined): NodeJS.ReadWriteStream | null {
 
 function parseContentType(value: string | undefined): { type: string; charset: string | null } {
   if (!value) return { type: "", charset: null };
-  const [type, ...params] = value.split(";");
+  // Two servers in a row may each have said it: `text/html,text/html`.
+  const [type, ...params] = value.split(/[;,]/);
   const charset = params
     .map((param) => /^\s*charset\s*=\s*"?([^";\s]+)"?/i.exec(param)?.[1] ?? null)
     .find((found) => found !== null);
@@ -220,13 +223,15 @@ async function readBody(
 ): Promise<{ body: Buffer; truncated: boolean }> {
   const decode = decoder(hop.headers["content-encoding"] as string | undefined);
   const stream: Readable = decode === null ? hop.response : (hop.response.pipe(decode) as unknown as Readable);
+  // A connection that breaks off does not end what is piped from it.
+  if (decode !== null) hop.response.once("error", () => decode.end()).once("close", () => decode.end());
   const chunks: Buffer[] = [];
   let size = 0;
   let truncated = false;
   let tail = Buffer.alloc(0);
   try {
     for await (const chunk of stream) {
-      if (signal.aborted) throw new FetchRefused("timeout", "timed out");
+      if (signal.aborted && options.enough === undefined) throw new FetchRefused("timeout", "timed out");
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
       if (size + buffer.length > options.maxBytes) {
         if (options.refuseOversize) throw new FetchRefused("too-large", `body exceeds ${options.maxBytes} bytes`);
@@ -239,7 +244,7 @@ async function readBody(
       size += buffer.length;
       if (options.enough !== undefined) {
         const recent = Buffer.concat([tail, buffer]);
-        if (options.enough(recent)) {
+        if (options.enough(recent, () => Buffer.concat(chunks))) {
           truncated = true;
           break;
         }
@@ -248,7 +253,8 @@ async function readBody(
     }
   } catch (error) {
     if (error instanceof FetchRefused) throw error;
-    if (signal.aborted) throw new FetchRefused("timeout", "timed out");
+    if (signal.aborted && (options.enough === undefined || size === 0)) throw new FetchRefused("timeout", "timed out");
+    truncated = true;
     // A broken compressed stream: keep what decoded cleanly.
     if (size === 0) throw new FetchRefused("network", error instanceof Error ? error.message : String(error));
   } finally {

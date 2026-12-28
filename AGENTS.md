@@ -18,7 +18,9 @@ Marketplace: self-service listing via the `bb-plugin` topic and `vX.Y.Z` tags. N
 | `lib/claims.ts` | URL patterns other plugins own (Link Hovercards). |
 | `lib/dom-links.ts` | Pure DOM scan of one message: standalone vs inline, code exclusion, dedupe, caps. |
 | `lib/net/ip.ts`, `lib/net/safe-fetch.ts` | SSRF guard and the only HTTP client. |
-| `lib/metadata.ts` | open-graph-scraper (HTML-only mode) + cheerio extras (favicon, theme-color, oEmbed discovery). |
+| `lib/metadata.ts` | A page's HTML to preview fields, with cheerio: every vocabulary, best kept first; character sets. Pure. |
+| `lib/structured-data.ts` | The one thing a page is about, from JSON-LD or microdata. |
+| `lib/sign-in.ts` | Pages behind a sign-in: how to tell, and the small card from the site's manifest and the address's words. |
 | `lib/providers.ts` | oEmbed providers and the npm registry. |
 | `lib/unfurler.ts` | Policy → cache → provider or page → parse; TTLs. |
 | `lib/github-ref.ts` | Pure: what a github.com URL points at, strictly validated. |
@@ -27,7 +29,7 @@ Marketplace: self-service listing via the `bb-plugin` topic and `vX.Y.Z` tags. N
 | `lib/tweets.ts`, `lib/apple-docs.ts` | Posts on X from oEmbed; Apple's documentation from its data. |
 | `lib/words.ts`, `components/rich-cards.tsx` | How facts read, and the inside of GitHub, post and code cards. |
 | `lib/image-proxy.ts` | HMAC-signed same-origin image route, image sniffing, inert headers. |
-| `lib/cache.ts` | SQLite tables `previews` and `images` (append-only `MIGRATIONS`). |
+| `lib/cache.ts` | SQLite tables `previews`, `images` and `pictures` (which pages share one) (append-only `MIGRATIONS`). |
 | `lib/actions.ts`, `components/pr-actions.tsx` | Merge/Close quick actions: PR URL parsing, the message the agent gets, the two-click button. The server's `prAction` RPC builds the text and calls `bb.sdk.threads.send` (`queue-if-active`). |
 | `lib/github-state.ts` | PR state from bb's GitHub plugin over `bb.sdk.plugins.callRpc` (`listItems` first, `getPull` fallback). Optional: every failure is "unknown". |
 | `lib/pr-threads.ts` | PR → thread index from `bb--github-pr-status` (`pullRequests` by environment) and `github` (`listLinks`); background rebuild every 5 min. |
@@ -39,6 +41,8 @@ Marketplace: self-service listing via the `bb-plugin` topic and `vX.Y.Z` tags. N
 - All fetching goes through `safeFetch`, except GitHub's API, which goes through `Gh`. Never call `fetch`, `http.request` or a library that fetches on its own.
 - `Gh` only reads, asks `github.com` alone, and runs `gh` without a shell. What goes into a call was validated by `githubRef` (owner, repository, number, id, commit, tag, path) and travels as a GraphQL variable (`-f`, never `-F` for text: that reads files) or an encoded path segment. Nothing from a page or a message is ever part of a query or a command.
 - Many agents share the account behind `gh`: ask for GitHub things in batches, keep the answers, and stay inside `Gh`'s budget.
+- The long tail gets rules that hold for every site. A rule for one host needs a source of its own, as in `lib/providers.ts`, and a reason in `docs/trace-analysis.md`.
+- A sign-in card never says anything the site does not tell everyone or the link does not already say.
 - A source that refuses this plugin's User-Agent is not a source. Never pose as a browser.
 - New preview fields are optional, and old ones stay filled: the native app in use reads new answers, and a new app old ones. A provider that knows a page gives it a kind other than `page`, `article`, `post` or `video`, for which apps photograph the page.
 - The server re-checks every URL with `checkUrl`; the browser's classification is not trusted.

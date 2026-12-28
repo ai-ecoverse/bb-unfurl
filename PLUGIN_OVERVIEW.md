@@ -41,7 +41,8 @@ reading only.
 Links that should not leave your machine never do: localhost, private
 networks, `.local` hosts, `bb://` and file links, bb thread links, bb connect
 port shares, sign-in links and URLs that carry tokens. Links in code never
-unfurl. A page without metadata keeps its plain link.
+unfurl. A page that says nothing keeps its plain link; one behind a sign-in
+shows its site's name and icon at most, and Unfurl never signs in.
 
 ## Works with Link Hovercards
 
