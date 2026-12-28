@@ -46,26 +46,22 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
     standalone: {
       type: "boolean",
       label: "Preview links that stand on their own line",
-      description: "Show a preview card under a paragraph that is only a link.",
       default: true,
     },
     singleLinkCard: {
       type: "boolean",
       label: "Preview a message's only link",
-      description:
-        "On devices with hover, a message with exactly one link gets its card under the message, even when the link sits inside a sentence.",
+      description: "With a pointer only.",
       default: true,
     },
     hover: {
       type: "boolean",
       label: "Preview links in running text on hover",
-      description: "Show the same card when the pointer rests on a link inside a sentence.",
       default: true,
     },
     touchCards: {
       type: "boolean",
       label: "List link previews under messages on touch screens",
-      description: "Phones and tablets cannot hover, so links in running text get compact cards below the message.",
       default: true,
     },
     maxStandalone: {
@@ -83,8 +79,7 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
     skipPatterns: {
       type: "string",
       label: "Never unfurl",
-      description:
-        "One pattern per line: a host (`*.corp.example.com`), a URL prefix without the scheme (`github.com/*/pull/*`), or `/regex/`. Lines starting with # are ignored.",
+      description: "One per line: host, URL prefix or `/regex/`. # is a comment.",
       experimental_multiline: true,
       experimental_schema: z.string().max(20_000),
       default: "",
@@ -92,29 +87,25 @@ async function setup(bb: BbPluginApi, deps: PluginDeps) {
     prActions: {
       type: "boolean",
       label: "Merge and Close buttons on pull request cards",
-      description:
-        "A click tells the thread's agent which button you clicked; the agent does the merging or closing. Buttons ask for a second click to confirm.",
+      description: "The agent does it, after a second click.",
       default: true,
     },
     githubFacts: {
       type: "boolean",
       label: "GitHub cards from facts",
-      description:
-        "Ask GitHub through the `gh` signed in on the bb server: state, checks, lines changed, labels, the linked lines of a file. It also reads your private repositories, and everyone who uses this bb sees those cards. Off, cards show the picture GitHub draws.",
+      description: "Through `gh` on the server. Private repositories too, seen by everyone on this bb.",
       default: true,
     },
     githubState: {
       type: "boolean",
       label: "Pull request state from the GitHub plugin",
-      description:
-        "When bb's GitHub plugin is installed, pull request cards show Open, Merged or Closed, and merged or closed ones get no Merge/Close buttons.",
+      description: "Needs bb's GitHub plugin.",
       default: true,
     },
     respectOtherPlugins: {
       type: "boolean",
       label: "Leave hover to other link plugins",
-      description:
-        "When Link Hovercards is running, its GitHub and Linear links keep its hovercard and get no second one from Unfurl.",
+      description: "GitHub and Linear links stay with Link Hovercards.",
       default: true,
     },
     cacheHours: {
